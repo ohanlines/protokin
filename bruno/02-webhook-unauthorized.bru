@@ -1,0 +1,46 @@
+meta {
+  name: Webhook Unauthorized Secret
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/webhook
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-Telegram-Bot-Api-Secret-Token: invalid-secret-token
+}
+
+body:json {
+  {
+    "update_id": 10001,
+    "message": {
+      "message_id": 101,
+      "from": {
+        "id": {{userId}},
+        "username": "{{username}}"
+      },
+      "chat": {
+        "id": {{chatId}},
+        "type": "private"
+      },
+      "text": "/start"
+    }
+  }
+}
+
+assert {
+  res.status: eq 401
+  res.body.error: eq unauthorized
+}
+
+tests {
+  test("rejects invalid Telegram secret token with 401", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody()).to.have.property("error", "unauthorized");
+  });
+}

@@ -1,3 +1,34 @@
+# Version 1.0.0
+Full rewrite: serverless, stateless, multi-user bot on Google Cloud Run with Bring-Your-Own-Google-Sheet storage.
+
+Breaking changes:
+ - Postgres, migrations and the polling bot are removed; Telegram now calls `POST /webhook` (checked against `X-Telegram-Bot-Api-Secret-Token`)
+ - Each user's data lives in their own copy of the Master Template Google Sheet, linked in a Registry Sheet; existing Postgres data is not migrated
+ - Config moves from `config.edn` / `configs/*.edn` to env vars: `BOT_TOKEN`, `WEBHOOK_SECRET`, `REGISTRY_SHEET_ID`, `SA_JSON`, `TEMPLATE_SHEET_URL`, `DEFAULT_TIMEZONE`, `PORT`
+ - Removed commands: `/setpass`, `/unlock`, `/lock`, `/changepass`, `/deleteaccount`, `/add`, `/review`, `/reviewcsv`, `/delete`
+ - Categories replaced by 19 canonical labels
+
+Commands:
+ - `/start` and `/help`: Master Template link, Service Account email and setup steps
+ - `/connect <sheet-url-or-id>`: verify Editor access and link your sheet
+ - `/undo`: delete rows from your last recorded message
+ - `/summary [YYYY-MM]`: monthly Cash, Debit, Credit totals and unpaid CC balance
+ - `/categories`: list the 19 canonical categories
+ - Plain messages log expenses, one per line: `<item> <amount> [category] [payment] [paid]`, with `50k` / `125.000` / `125000` amounts, category and payment aliases, and keyword-inferred categories
+
+Internals:
+ - Pedestal 0.8 (http-kit) interceptor chain: error boundary (always 200 to Telegram), secret check, tenant lookup, dispatch
+ - Write-ahead `Raw_Log` append before the batch append to `Transactions`
+ - Registry lookups cached in memory per instance
+ - Uberjar via `tools.build`, Alpine JRE 21 Dockerfile, Cloud Run scale-to-zero
+ - Tests: parser unit tests, webhook integration tests, Bruno API collection
+
+Docs:
+ - `docs/sheet-setup.md`: Registry and Master Template schema, plus the "Generate Next Month RAB" Apps Script
+ - `docs/deployment.md`: Cloud Run deploy and `setWebhook`
+
+---
+
 # Version 0.0.1
 Rename commands:
  - /set-passphrase to /setpass

@@ -1,0 +1,178 @@
+(ns protokin.handler
+  (:require
+    [clojure.string :as str]
+    [clojure.tools.logging :as log]
+    [io.pedestal.interceptor :refer [interceptor]]
+    [protokin.interceptors :refer [json-response]]
+    [protokin.parser :as parser]
+    [protokin.registry :as registry]
+    [protokin.sheets :as sheets]
+    [protokin.telegram :as telegram])
+  (:import
+    (java.time Instant YearMonth ZoneId)
+    (java.time.format DateTimeFormatter DateTimeParseException)))
+
+(defn- now-jakarta-timestamp
+  [timezone]
+  (let [zone (ZoneId/of (or timezone "Asia/Jakarta"))]
+    (.format (.atZone (Instant/now) zone)
+             DateTimeFormatter/ISO_OFFSET_DATE_TIME)))
+
+(defn- current-month
+  [timezone]
+  (.format (YearMonth/now (ZoneId/of (or timezone "Asia/Jakarta")))
+           (DateTimeFormatter/ofPattern "yyyy-MM")))
+
+(defn- valid-month-or-current
+  [raw-month timezone]
+  (if (seq raw-month)
+    (try
+      (.format (YearMonth/parse (str/trim raw-month))
+               (DateTimeFormatter/ofPattern "yyyy-MM"))
+      (catch DateTimeParseException _
+        nil))
+    (current-month timezone)))
+
+(defn- handle-start!
+  [{:keys [telegram config]} {:keys [chat-id]}]
+  (let [template-url (or (:template-sheet-url config)
+                         "(Ask the bot admin for the Master Template URL)")
+        sa-email (or (:sa-client-email config)
+                     "(Service Account email not configured)")]
+    (telegram/send-message!
+      telegram chat-id
+      (str "👋 <b>Welcome to Protokin!</b>\n\n"
+           "Track expenses directly to your own private Google Sheet.\n\n"
+           "<b>Setup (once):</b>\n"
+           "1. Open the Master Template and click <b>File → Make a copy</b>:\n"
+           (telegram/html-escape template-url) "\n"
+           "2. Share your copy as <b>Editor</b> with:\n"
+           "<code>" (telegram/html-escape sa-email) "</code>\n"
+           "3. Link your sheet:\n"
+           "<code>/connect &lt;your-google-sheet-url&gt;</code>\n\n"
+           "<b>Log expenses (multi-line supported):</b>\n"
+           "<code>kopi susu 25k\n"
+           "grab ke kantor 45.000 transport cash\n"
+           "netflix 186k ent cc</code>\n\n"
+           "<b>Commands:</b> /connect, /undo, /summary, /categories"))))
+
+(defn- handle-categories!
+  [{:keys [telegram]} {:keys [chat-id]}]
+  (telegram/send-message!
+    telegram chat-id
+    (str "<b>Available Categories</b>\n"
+         (telegram/html-escape (parser/categories-help-text)))
+    {:parse-mode "HTML"}))
+
+(defn- handle-connect!
+  [{:keys [sheets registry telegram]} {:keys [chat-id user-id username]} raw-args]
+  (let [sid (parser/extract-spreadsheet-id raw-args)]
+    (if-not sid
+      (telegram/send-message!
+        telegram chat-id
+        "Please provide a valid Google Sheet URL or ID.\nExample: <code>/connect https://docs.google.com/spreadsheets/d/...</code>")
+      (let [{:keys [ok title reason]} (sheets/verify-sheet! sheets sid)]
+        (if-not ok
+          (telegram/send-message! telegram chat-id (str "❌ " (telegram/html-escape reason)))
+          (do
+            (registry/register-user! registry {:telegram-user-id user-id
+                                               :username username
+                                               :spreadsheet-id sid})
+            (telegram/send-message!
+              telegram chat-id
+              (str "✅ Connected to <b>" (telegram/html-escape (or title sid)) "</b>!\n"
+                   "You can now send expense lines like:\n"
+                   "<code>kopi 25k</code>"))))))))
+
+(defn- handle-undo!
+  [{:keys [sheets telegram]} {:keys [chat-id spreadsheet-id]}]
+  (let [{:keys [deleted msg-id]} (sheets/delete-by-msg-id! sheets spreadsheet-id nil)]
+    (if (pos? deleted)
+      (telegram/send-message!
+        telegram chat-id
+        (str "↩️ Undid <b>" deleted "</b> "
+             (if (= 1 deleted) "row" "rows")
+             " (Msg_ID: <code>" (telegram/html-escape msg-id) "</code>)."))
+      (telegram/send-message!
+        telegram chat-id
+        "Nothing to undo in your Transactions tab."))))
+
+(defn- handle-summary!
+  [{:keys [sheets telegram config]} {:keys [chat-id spreadsheet-id]} args]
+  (let [month (valid-month-or-current (first args) (:timezone config))]
+    (if-not month
+      (telegram/send-message!
+        telegram chat-id
+        "Invalid month format. Use <code>/summary YYYY-MM</code> (e.g. <code>/summary 2026-12</code>).")
+      (let [summary (sheets/read-monthly-summary sheets spreadsheet-id month)]
+        (telegram/send-message! telegram chat-id (telegram/format-summary summary))))))
+
+(defn- expense->transaction-row
+  [ts msg-id {:keys [date month entry-type item amount category payment paid? info]}]
+  [ts
+   date
+   (str "'" month)
+   entry-type
+   item
+   amount
+   category
+   payment
+   paid?
+   info
+   (str msg-id)])
+
+(defn- handle-expenses!
+  [{:keys [sheets telegram config]} {:keys [chat-id user-id message-id text spreadsheet-id]}]
+  (let [tz (:timezone config)
+        zone (ZoneId/of (or tz "Asia/Jakarta"))
+        ts (now-jakarta-timestamp tz)
+        {:keys [entries errors]} (parser/parse-expenses text {:zone zone})
+        parse-status (cond
+                       (and (seq entries) (empty? errors)) "OK"
+                       (and (seq entries) (seq errors))   "PARTIAL"
+                       :else                              "FAILED")]
+    ;; Write-ahead log first so raw Telegram messages are never lost.
+    (sheets/append-rows! sheets spreadsheet-id "Raw_Log!A:E"
+                         [[ts (str user-id) (str message-id) text parse-status]])
+    (when (seq entries)
+      (let [tx-rows (mapv #(expense->transaction-row ts message-id %) entries)]
+        (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K" tx-rows)))
+    (let [unpaid-cc (if (seq entries)
+                      (sheets/unpaid-cc-total sheets spreadsheet-id)
+                      0)
+          reply (telegram/format-receipt entries errors unpaid-cc)]
+      (telegram/send-message! telegram chat-id reply))))
+
+(defn dispatch-update
+  "Pedestal interceptor that routes commands or expense messages."
+  [deps]
+  (interceptor
+    {:name ::dispatch-update
+     :enter (fn [context]
+              (let [{:keys [chat-id chat-type user-id text spreadsheet-id] :as upd}
+                    (:protokin/update context)]
+                (when (and chat-id (= "private" chat-type) (seq text))
+                  (if-let [{:keys [command args raw-args]} (parser/parse-command text)]
+                    (case command
+                      :start      (handle-start! deps upd)
+                      :help       (handle-start! deps upd)
+                      :categories (handle-categories! deps upd)
+                      :connect    (handle-connect! deps upd raw-args)
+                      (:undo :summary)
+                      (if-not spreadsheet-id
+                        (telegram/send-message!
+                          (:telegram deps) chat-id
+                          "You haven't connected a Google Sheet yet. Run /start first, then <code>/connect &lt;url&gt;</code>.")
+                        (case command
+                          :undo    (handle-undo! deps upd)
+                          :summary (handle-summary! deps upd args)))
+                      (telegram/send-message!
+                        (:telegram deps) chat-id
+                        "Unknown command. Use /start for help or send expense lines like <code>kopi 25k</code>."))
+                    (if-not spreadsheet-id
+                      (telegram/send-message!
+                        (:telegram deps) chat-id
+                        "You haven't connected a Google Sheet yet. Run /start first, then <code>/connect &lt;url&gt;</code>.")
+                      (handle-expenses! deps upd))))
+                (log/debug "Processed webhook update" {:user-id user-id :has-sheet? (boolean spreadsheet-id)})
+                (assoc context :response (json-response 200 {:ok true}))))}))

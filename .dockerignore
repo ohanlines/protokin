@@ -3,9 +3,11 @@
 .m2
 .cpcache
 .nrepl-port
-.env.local
+.env
+.env.*
+!.env.example
 config.edn
 configs/*.edn
+target
 tmp
 logs*.log
-

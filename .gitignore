@@ -6,11 +6,14 @@ dev/*
 config.edn
 .env.local
 .env.prod
+.env
+tmp/
 
 # Clojure local/cache artifacts
 .cpcache/
 .nrepl-port
 .m2/
+target/
 
 # Notes
 DEPLOYMENTS.MD

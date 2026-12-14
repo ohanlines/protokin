@@ -1,165 +1,83 @@
-# Protokin (Telegram Bot)
+# Protokin
 
-## Start Project
-1. Install Clojure CLI.
-2. Prepare `config.edn`:
+Serverless, stateless Telegram expense bot built with Clojure (`deps.edn`), Pedestal 0.8 (`http-kit`), and Bring-Your-Own-Google-Sheet storage for Google Cloud Run (`$0/month` idle scale-to-zero).
 
-```clojure
-{:telegram-bot-token "YOUR_BOT_TOKEN"
- :postgres           {:dbtype   "postgres"
-                      :host     "localhost"
-                      :dbname   "mydb"
-                      :username "postgres"
-                      :password "mydb"}}
+## Architecture
+
+- **No database, no polling, no VM:** Telegram sends updates via HTTPS `POST /webhook` with `X-Telegram-Bot-Api-Secret-Token`.
+- **Bring-Your-Own-Sheet:** Each user copies the Master Template Google Sheet, shares it with the bot's Service Account as Editor, and links it via `/connect <url>`.
+- **Registry Cache:** A 1-tab Registry Google Sheet maps `telegram_user_id -> spreadsheet_id`, cached in-memory per instance.
+- **Write-Ahead Safety:** Every expense message is appended to `Raw_Log` before batch-appending parsed rows to `Transactions`.
+
+## Environment Variables
+
+See [`.env.example`](.env.example):
+
+- `BOT_TOKEN`: Telegram Bot token from `@BotFather`
+- `WEBHOOK_SECRET`: Secret token verified against `X-Telegram-Bot-Api-Secret-Token`
+- `REGISTRY_SHEET_ID`: Spreadsheet ID of the admin-owned Registry Sheet
+- `SA_JSON`: Google Service Account JSON string (with Google Sheets API enabled)
+- `TEMPLATE_SHEET_URL`: Shareable URL to the Master Template Google Sheet
+- `DEFAULT_TIMEZONE`: Defaults to `Asia/Jakarta`
+- `PORT`: HTTP port (defaults to `8080`)
+
+## Commands & Expense Syntax
+
+- `/start` — Master Template link, Service Account email, and setup instructions
+- `/connect <sheet-url-or-id>` — Verify Editor access and link your Google Sheet
+- `/undo` — Delete rows from your last recorded message in `Transactions`
+- `/summary [YYYY-MM]` — Monthly Cash, Debit, Credit totals and unpaid CC balance
+- `/categories` — List the 19 canonical categories
+
+Multi-line expense syntax:
+
+```text
+kopi susu 25k
+grab ke kantor 45.000 transport cash
+netflix 186000 ent cc
+by.u paket 100k cc paid
 ```
 
-3. Run migrations manually:
+Defaults: `Date` = today (`Asia/Jakarta`), `Entry_Type` = `Actual`, `Category` = keyword-inferred or `Other`, `Payment` = `Debit`, `Dah Bayar?` = `FALSE` if `Credit` else `TRUE`.
+
+## Local Development & Testing
+
+Run unit & webhook integration tests:
 
 ```bash
-clj -M:dev -e "(require 'protokin.system.migrations) (protokin.system.migrations/migrate!)"
+clojure -M:test
 ```
 
-4. Start app:
+Build the uberjar:
 
 ```bash
-clj -M -m protokin.core
+clojure -T:build uber
+java -jar target/protokin.jar
 ```
 
-or run with env-file script:
-
-```bash
-cp .env.local.example .env.local
-./scripts/deploy-aws.sh
-```
-
-Health check:
+Test `/health` and `/webhook` locally:
 
 ```bash
 curl http://localhost:8080/health
-# {"status":"ok"}
+
+curl -X POST http://localhost:8080/webhook \
+  -H "Content-Type: application/json" \
+  -H "X-Telegram-Bot-Api-Secret-Token: $WEBHOOK_SECRET" \
+  -d '{"update_id":1,"message":{"message_id":10,"from":{"id":123,"username":"alice"},"chat":{"id":123,"type":"private"},"text":"/start"}}'
 ```
 
-## Development
-Start dev REPL:
+## API Tests (Bruno)
+
+A Bruno collection is in [`bruno/`](bruno/) with `local` and `cloud-run` environments and assertions for `/health`, unauthorized secret rejection (`401`), and all bot commands (`/start`, `/help`, `/categories`, `/connect`, multi-line expenses, `/summary`, `/undo`, and unknown command).
+
+1. Open `bruno/` in Bruno (or use `@usebruno/cli`) and fill in `webhookSecret`, `chatId`, `userId`, and `sheetUrl` in `bruno/environments/local.bru` (or `cloud-run.bru`).
+2. Run the collection in sequence (`01` through `10` — `06` connects the sheet, `07` logs expenses, `08` summarizes, and `09` undoes `07`):
 
 ```bash
-clj -M:dev
+cd bruno && bru run --env local
 ```
 
-In REPL:
+## Setup & Deployment
 
-```clojure
-(user/start)
-(user/stop)
-(user/reset)
-(user/migrate)
-(user/rollback)
-```
-
-Notes:
-- `user/reset` reloads changed namespaces and restarts components.
-- `CONFIG_PATH` can point to another config file.
-- Keep production secrets out of git-tracked files.
-
-## Telegram Flow
-This app uses long polling (not webhook).
-
-1. Bot loop calls Telegram `getUpdates` over HTTPS.
-2. Each update is claimed in `tg_updates` to prevent duplicate processing.
-3. Command entrypoint is `src/protokin/telegram/handlers.clj` (`handle-update`).
-4. Route table is composed from `src/protokin/telegram/methods/*`.
-
-Connection model:
-- Telegram does not call your local machine directly in polling mode.
-- Your local app pulls updates from Telegram.
-- So polling works on localhost without public HTTPS endpoint.
-
-## Privacy + Encryption Flow
-Expense content is encrypted at application level.
-
-- Encrypted payload fields: amount, category, transaction name, notes.
-- Plaintext metadata: `user_id`, `expense_date`, `short_id`, timestamps.
-- Per-user encryption key (DEK) is wrapped by passphrase-derived key (KEK).
-- Passphrase is never stored.
-- `/unlock` stores DEK in memory for 15 minutes session TTL.
-
-New security commands:
-- `/set-passphrase <passphrase>`
-- `/unlock <passphrase>`
-- `/lock`
-- `/change-passphrase <old> <new>`
-- `/delete-account CONFIRM`
-
-## Expense Commands (V1)
-Built-in categories are in `src/protokin/utils/variables.clj`.
-
-- `/categories`
-- `/add <amount> <category> <transaction name>`
-- `/add <amount> <category> <transaction name>; note=<text>; date=<YYYY-MM-DD>`
-- `/review`
-- `/review YYYY-MM`
-- `/review YYYY-MM-DD`
-- `/review-csv YYYY-MM`
-- `/review-chart` (placeholder)
-- `/delete <short_id>`
-
-Examples:
-- `/start`
-- `/set-passphrase my-strong-passphrase`
-- `/unlock my-strong-passphrase`
-- `/add 15000 food lunch`
-- `/review 2026-03`
-- `/review 2026-03-03`
-- `/review-csv 2026-03`
-- `/delete a1b2c`
-
-## Test Bot Response
-1. Start app with valid bot token.
-2. In Telegram chat, run:
-   - `/start`
-   - `/set-passphrase <passphrase>` (first time)
-   - `/unlock <passphrase>`
-   - `/add 15000 food lunch`
-   - `/review`
-3. Check logs for `:event :update-handled`.
-
-If no updates appear:
-1. Clear webhook once:
-
-```clojure
-(require '[marksto.clj-tg-bot-api.core :as tg])
-(def client (tg/->client {:bot-token "YOUR_BOT_TOKEN"}))
-(tg/make-request! client :delete-webhook {})
-```
-
-2. Verify token:
-
-```clojure
-(tg/make-request! client :get-me)
-```
-
-3. Check service state:
-
-```bash
-curl http://localhost:8080/ready
-# {"ready":true}
-curl http://localhost:8080/metrics
-# {"updates-polled":0,"updates-handled":0,"updates-skipped-duplicate":0,"handler-errors":0,"active-unlocked-sessions":0}
-```
-
-## HTTP API Structure
-- Route handlers are in `src/protokin/api/routes.clj`.
-- JSON response helper is in `src/protokin/api/response.clj`.
-- HTTP component lifecycle remains in `src/protokin/system/http.clj`.
-- Internal endpoint:
-  - `GET /internal/unlocks` with header `x-admin-token: <ADMIN_TOKEN>`
-  - returns current in-memory unlocked session count.
-
-## Deployment Scripts
-- local deploy with Docker: `./scripts/deploy-aws.sh`
-- aws vm migration: `./scripts/migrate-aws-prod.sh`
-- aws vm deploy: `./scripts/deploy-aws.sh`
-
-AWS deploy scripts assume:
-- app directory: `/opt/protokin`
-- production env file: `/opt/protokin/.env.prod`
+- Google Sheets schema & Apps Script: [docs/sheet-setup.md](docs/sheet-setup.md)
+- Google Cloud Run deployment & `setWebhook`: [docs/deployment.md](docs/deployment.md)

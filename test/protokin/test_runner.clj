@@ -1,0 +1,10 @@
+(ns protokin.test-runner
+  (:require
+    [clojure.test :as t]
+    [protokin.parser-test]
+    [protokin.webhook-test]))
+
+(defn -main
+  [& _args]
+  (let [{:keys [fail error]} (t/run-tests 'protokin.parser-test 'protokin.webhook-test)]
+    (System/exit (if (zero? (+ fail error)) 0 1))))
