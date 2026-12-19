@@ -1,3 +1,26 @@
+# Version 1.1.0
+Component lifecycle, startup checks and a REPL workflow. No change to bot commands or sheet layout.
+
+Startup:
+ - Runtime is a Stuart Sierra Component system: config -> http-client -> sheets / telegram -> registry -> http-server
+ - Live startup checks: Telegram `getMe` (`BOT_TOKEN`), Service Account token fetch (`SA_JSON`), Registry Sheet read (`REGISTRY_SHEET_ID`)
+ - A failed check stops the partly started system and exits with code 1, logging the failing component, so a misconfigured Cloud Run revision never becomes ready
+ - New optional env var `STARTUP_CHECKS` (default `true`); set `false` to skip the live checks
+
+Dev:
+ - `:dev` alias: `dev/user.clj` with `(env-check)`, `(go)`, `(reset)`, `(halt)` via `component.repl`
+ - `dev/user.clj` loads `.env`; process env vars take precedence
+ - `(env-check)` lists required/optional env vars as ok, MISSING or unset, never printing values
+ - Log level comes from `LOG_LEVEL` (default `INFO`); the `:dev` alias sets `-DLOG_LEVEL=DEBUG`
+
+Internals:
+ - Namespaces split into `protokin.system.*` (config, sheets, telegram, server, core) and `protokin.app.*` (handler, interceptors, parser, registry)
+ - Main class moves from `protokin.server` to `protokin.system.core` (uberjar and Dockerfile unchanged)
+ - `config/load-config` accepts an env map; new `read-dotenv` and `env-report`
+ - Tests: config loading, `.env` parsing, env report, system start/stop and startup-check failure
+
+---
+
 # Version 1.0.0
 Full rewrite: serverless, stateless, multi-user bot on Google Cloud Run with Bring-Your-Own-Google-Sheet storage.
 

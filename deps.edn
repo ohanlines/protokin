@@ -9,9 +9,14 @@
         hato/hato {:mvn/version "1.0.0"}
         com.google.auth/google-auth-library-oauth2-http {:mvn/version "1.30.1"}
         org.clojure/tools.logging {:mvn/version "1.3.0"}
-        ch.qos.logback/logback-classic {:mvn/version "1.5.6"}}
+        ch.qos.logback/logback-classic {:mvn/version "1.5.6"}
+        com.stuartsierra/component {:mvn/version "1.2.0"}}
  :aliases
- {:test {:extra-paths ["test"]
+ {:dev {:extra-paths ["dev"]
+        :jvm-opts ["-DLOG_LEVEL=DEBUG"]
+        :extra-deps {com.stuartsierra/component.repl {:mvn/version "1.0.0"}
+                     org.clojure/tools.namespace {:mvn/version "1.5.1"}}}
+  :test {:extra-paths ["test"]
          :main-opts ["-m" "protokin.test-runner"]}
   :build {:deps {io.github.clojure/tools.build {:mvn/version "0.10.6"}}
           :ns-default build}}}

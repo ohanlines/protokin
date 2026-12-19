@@ -1,7 +1,7 @@
-(ns protokin.parser-test
+(ns protokin.app.parser-test
   (:require
     [clojure.test :refer [deftest is testing]]
-    [protokin.parser :as parser])
+    [protokin.app.parser :as parser])
   (:import
     (java.time LocalDate ZoneId)))
 

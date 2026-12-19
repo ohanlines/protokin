@@ -4,10 +4,10 @@
     [clojure.string :as str]
     [clojure.test :refer [deftest is testing]]
     [io.pedestal.connector.test :as test]
-    [protokin.registry :as registry]
-    [protokin.server :as server]
-    [protokin.sheets :as sheets]
-    [protokin.telegram :as telegram]))
+    [protokin.app.registry :as registry]
+    [protokin.system.server :as server]
+    [protokin.system.sheets :as sheets]
+    [protokin.system.telegram :as telegram]))
 
 (defn- make-test-connector
   [initial-cache]

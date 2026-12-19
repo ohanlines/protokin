@@ -17,9 +17,9 @@
   (b/copy-dir {:src-dirs ["src" "resources"]
                :target-dir class-dir})
   (b/compile-clj {:basis @basis
-                  :ns-compile '[protokin.server]
+                  :ns-compile '[protokin.system.core]
                   :class-dir class-dir})
   (b/uber {:class-dir class-dir
            :uber-file uber-file
            :basis @basis
-           :main 'protokin.server}))
+           :main 'protokin.system.core}))

@@ -20,6 +20,16 @@ See [`.env.example`](.env.example):
 - `TEMPLATE_SHEET_URL`: Shareable URL to the Master Template Google Sheet
 - `DEFAULT_TIMEZONE`: Defaults to `Asia/Jakarta`
 - `PORT`: HTTP port (defaults to `8080`)
+- `STARTUP_CHECKS`: Set to `false` to skip the live startup checks (defaults to `true`)
+
+On startup the system runs three live checks: Telegram `getMe` (bot token), a Service Account token fetch (`SA_JSON`), and a Registry Sheet read (`REGISTRY_SHEET_ID` shared with the Service Account). If any check fails, the process exits with code 1 and logs which component failed, so a misconfigured Cloud Run revision never becomes ready.
+
+## Code Layout
+
+- `src/protokin/system/` — plumbing: `config` (env loading/validation), `sheets` (HTTP client + Sheets API), `telegram` (Bot API), `server` (Pedestal routes + HTTP server), `core` (Component system map and `-main`)
+- `src/protokin/app/` — bot logic: `handler`, `interceptors`, `parser`, `registry`
+
+Lifecycle is managed with [Component](https://github.com/stuartsierra/component): `config -> http-client -> sheets / telegram -> registry -> http-server`.
 
 ## Commands & Expense Syntax
 
@@ -41,6 +51,16 @@ by.u paket 100k cc paid
 Defaults: `Date` = today (`Asia/Jakarta`), `Entry_Type` = `Actual`, `Category` = keyword-inferred or `Other`, `Payment` = `Debit`, `Dah Bayar?` = `FALSE` if `Credit` else `TRUE`.
 
 ## Local Development & Testing
+
+Start a REPL with the `:dev` alias (`clojure -M:dev`, or add `:dev` to your editor's jack-in aliases). `dev/user.clj` loads `.env` (process env vars take precedence) and exposes:
+
+```clojure
+(env-check)  ; required/optional env vars: ok, MISSING or unset (values are never printed)
+(go)         ; start the system
+(reset)      ; stop, reload changed namespaces under src/, start again
+(halt)       ; stop the system
+com.stuartsierra.component.repl/system ; the running system map
+```
 
 Run unit & webhook integration tests:
 

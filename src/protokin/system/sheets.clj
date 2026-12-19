@@ -1,14 +1,16 @@
-(ns protokin.sheets
+(ns protokin.system.sheets
   (:require
-    [charred.api :as json]
-    [clojure.string :as str]
-    [clojure.tools.logging :as log]
-    [hato.client :as hc])
+   [charred.api :as json]
+   [clojure.string :as str]
+   [clojure.tools.logging :as log]
+   [com.stuartsierra.component :as component]
+   [hato.client :as hc])
   (:import
-    (com.google.auth.oauth2 GoogleCredentials)
-    (java.io ByteArrayInputStream)
-    (java.net URLEncoder)
-    (java.nio.charset StandardCharsets)))
+   (com.google.auth.oauth2 GoogleCredentials)
+   (java.io ByteArrayInputStream)
+   (java.lang AutoCloseable)
+   (java.net URLEncoder)
+   (java.nio.charset StandardCharsets)))
 
 (def ^:private sheets-scope "https://www.googleapis.com/auth/spreadsheets")
 (def ^:private base-url "https://sheets.googleapis.com/v4/spreadsheets")
@@ -39,17 +41,17 @@
 
 (defn- sheets-request!
   [{:keys [http-client credentials]} method path & [{:keys [query-params body]}]]
-  (let [token (access-token credentials)
-        resp (hc/request
-               (cond-> {:method method
-                        :url (str base-url path)
-                        :http-client http-client
-                        :headers {"Authorization" (str "Bearer " token)
-                                  "Content-Type" "application/json"}
-                        :timeout 10000
-                        :throw-exceptions? false}
-                 query-params (assoc :query-params query-params)
-                 body (assoc :body (json/write-json-str body))))
+  (let [token  (access-token credentials)
+        resp   (hc/request
+                (cond-> {:method method
+                         :url (str base-url path)
+                         :http-client http-client
+                         :headers {"Authorization" (str "Bearer " token)
+                                   "Content-Type" "application/json"}
+                         :timeout 10000
+                         :throw-exceptions? false}
+                  query-params (assoc :query-params query-params)
+                  body         (assoc :body (json/write-json-str body))))
         status (:status resp)
         parsed (when (seq (:body resp))
                  (try
@@ -60,8 +62,8 @@
       parsed
       (throw (ex-info (str "Google Sheets API error: HTTP " status)
                       {:status status
-                       :path path
-                       :error parsed})))))
+                       :path   path
+                       :error  parsed})))))
 
 (defn get-metadata
   "Fetch spreadsheet title and sheet properties."
@@ -80,7 +82,7 @@
   [client spreadsheet-id range-a1 rows]
   (sheets-request! client :put (str "/" spreadsheet-id "/values/" (url-encode range-a1))
                    {:query-params {"valueInputOption" "USER_ENTERED"}
-                    :body {:values rows}}))
+                    :body         {:values rows}}))
 
 (defn append-rows!
   "Append rows to a sheet range in a single batch call (USER_ENTERED)."
@@ -89,30 +91,30 @@
     (sheets-request! client :post (str "/" spreadsheet-id "/values/" (url-encode range-a1) ":append")
                      {:query-params {"valueInputOption" "USER_ENTERED"
                                      "insertDataOption" "INSERT_ROWS"}
-                      :body {:values rows}})))
+                      :body         {:values rows}})))
 
 (defn verify-sheet!
   "Verify the Service Account can read the spreadsheet, the Transactions tab exists,
    and the Service Account has Editor write access."
   [client spreadsheet-id]
   (try
-    (let [meta (get-metadata client spreadsheet-id)
-          title (get-in meta [:properties :title])
+    (let [meta        (get-metadata client spreadsheet-id)
+          title       (get-in meta [:properties :title])
           sheet-names (set (map #(get-in % [:properties :title]) (:sheets meta)))]
       (if-not (contains? sheet-names "Transactions")
-        {:ok false
+        {:ok     false
          :reason "Missing 'Transactions' tab. Please make a copy of the Master Template Sheet."}
         (let [a1-rows (get-values client spreadsheet-id "Transactions!A1:A1")
-              a1-val (or (ffirst a1-rows) "Timestamp")]
+              a1-val  (or (ffirst a1-rows) "Timestamp")]
           ;; Idempotently write back Transactions!A1 to verify Editor permission.
           (update-values! client spreadsheet-id "Transactions!A1:A1" [[a1-val]])
-          {:ok true
-           :title title
+          {:ok     true
+           :title  title
            :sheets sheet-names})))
     (catch clojure.lang.ExceptionInfo e
       (let [{:keys [status]} (ex-data e)]
         (log/warn e "verify-sheet! failed" {:spreadsheet-id spreadsheet-id :status status})
-        {:ok false
+        {:ok     false
          :status status
          :reason (case status
                    403 "Permission denied. Please share your Google Sheet as Editor with the bot's Service Account."
@@ -120,7 +122,7 @@
                    (str "Google Sheets verification failed (HTTP " (or status "error") ")."))}))
     (catch Exception e
       (log/error e "Unexpected verify-sheet! error" {:spreadsheet-id spreadsheet-id})
-      {:ok false
+      {:ok     false
        :reason "Could not connect to Google Sheets right now. Please try again."})))
 
 (defn- sheet-id-by-title
@@ -139,10 +141,10 @@
                         (sort >)
                         (mapv (fn [idx]
                                 {:deleteDimension
-                                 {:range {:sheetId sheet-id
-                                          :dimension "ROWS"
+                                 {:range {:sheetId    sheet-id
+                                          :dimension  "ROWS"
                                           :startIndex idx
-                                          :endIndex (inc idx)}}})))]
+                                          :endIndex   (inc idx)}}})))]
       (sheets-request! client :post (str "/" spreadsheet-id ":batchUpdate")
                        {:body {:requests requests}}))))
 
@@ -151,8 +153,8 @@
    If msg-id is nil, deletes all rows matching the last recorded non-empty Msg_ID.
    Returns {:deleted n :msg-id target-id}."
   [client spreadsheet-id msg-id]
-  (let [sheet-id (sheet-id-by-title client spreadsheet-id "Transactions")
-        col-k (get-values client spreadsheet-id "Transactions!K:K")
+  (let [sheet-id  (sheet-id-by-title client spreadsheet-id "Transactions")
+        col-k     (get-values client spreadsheet-id "Transactions!K:K")
         target-id (or (some-> msg-id str not-empty)
                       (->> (drop 1 col-k)
                            (map first)
@@ -172,7 +174,7 @@
           (do
             (delete-row-indices! client spreadsheet-id sheet-id matching-indices)
             {:deleted (count matching-indices)
-             :msg-id target-id})
+             :msg-id  target-id})
           {:deleted 0 :msg-id target-id})))))
 
 (defn- parse-number
@@ -186,23 +188,23 @@
                       (long (Math/round (Double/parseDouble cleaned)))
                       (catch Exception _ 0))
                     0))
-    :else 0))
+    :else       0))
 
 (defn- truthy-checkbox?
   [v]
   (cond
     (boolean? v) v
-    (string? v) (= "TRUE" (str/upper-case (str/trim v)))
-    :else false))
+    (string? v)  (= "TRUE" (str/upper-case (str/trim v)))
+    :else        false))
 
 (defn unpaid-cc-total
   "Compute current unpaid Credit Card total from Transactions!F2:I."
   [client spreadsheet-id]
   (let [rows (get-values client spreadsheet-id "Transactions!F2:I")]
     (reduce (fn [acc row]
-              (let [amount (parse-number (nth row 0 nil))
+              (let [amount  (parse-number (nth row 0 nil))
                     payment (some-> (nth row 2 nil) str str/trim)
-                    paid? (truthy-checkbox? (nth row 3 nil))]
+                    paid?   (truthy-checkbox? (nth row 3 nil))]
                 (if (and (= "Credit" payment) (not paid?))
                   (+ acc amount)
                   acc)))
@@ -213,14 +215,14 @@
   [client spreadsheet-id target-month]
   (let [rows (get-values client spreadsheet-id "Transactions!C2:I")]
     (reduce (fn [acc row]
-              (let [month (some-> (nth row 0 nil) str str/trim)
+              (let [month      (some-> (nth row 0 nil) str str/trim)
                     entry-type (some-> (nth row 1 nil) str str/trim)
-                    amount (parse-number (nth row 3 nil))
-                    payment (some-> (nth row 5 nil) str str/trim)
-                    paid? (truthy-checkbox? (nth row 6 nil))
-                    acc' (if (and (= "Credit" payment) (not paid?))
-                           (update acc :unpaid-cc + amount)
-                           acc)]
+                    amount     (parse-number (nth row 3 nil))
+                    payment    (some-> (nth row 5 nil) str str/trim)
+                    paid?      (truthy-checkbox? (nth row 6 nil))
+                    acc'       (if (and (= "Credit" payment) (not paid?))
+                                 (update acc :unpaid-cc + amount)
+                                 acc)]
                 (if (and (= month target-month)
                          (or (str/blank? entry-type) (= "Actual" entry-type)))
                   (case payment
@@ -236,23 +238,71 @@
   "Read monthly Cash, Debit, Credit, and unpaid CC balance.
    Tries CC_&_Cashflow first (if present with expected layout) and falls back to Transactions."
   [client spreadsheet-id target-month]
-  (let [cc-rows (try
-                  (get-values client spreadsheet-id "CC_&_Cashflow!A1:F20")
-                  (catch Exception _ nil))
+  (let [cc-rows     (try
+                      (get-values client spreadsheet-id "CC_&_Cashflow!A1:F20")
+                      (catch Exception _ nil))
         unpaid-cell (some (fn [row]
                             (let [label (some-> (first row) str str/lower-case)]
                               (when (and label (str/includes? label "unpaid"))
                                 (parse-number (second row)))))
                           cc-rows)
-        month-row (some (fn [row]
-                          (let [cell (some-> (first row) str str/trim)]
-                            (when (= cell target-month)
-                              row)))
-                        cc-rows)]
+        month-row   (some (fn [row]
+                            (let [cell (some-> (first row) str str/trim)]
+                              (when (= cell target-month)
+                                row)))
+                          cc-rows)]
     (if (and month-row (>= (count month-row) 4))
-      {:month target-month
-       :cash (parse-number (nth month-row 1 0))
-       :debit (parse-number (nth month-row 2 0))
-       :credit (parse-number (nth month-row 3 0))
+      {:month     target-month
+       :cash      (parse-number (nth month-row 1 0))
+       :debit     (parse-number (nth month-row 2 0))
+       :credit    (parse-number (nth month-row 3 0))
        :unpaid-cc (or unpaid-cell (unpaid-cc-total client spreadsheet-id))}
       (summarize-from-transactions client spreadsheet-id target-month))))
+
+;; ---------------------------------------------------------------------------
+;; Components
+
+(defrecord HttpClient [client]
+  component/Lifecycle
+  (start [this]
+    (if client
+      this
+      (assoc this :client (make-http-client))))
+  (stop [this]
+    (when (instance? AutoCloseable client)
+      (.close ^AutoCloseable client))
+    (assoc this :client nil)))
+
+(defn new-http-client
+  []
+  (map->HttpClient {}))
+
+(defrecord SheetsClient [config http http-client credentials]
+  ;; `http-client` and `credentials` are the keys the request fns destructure.
+  component/Lifecycle
+  (start [this]
+    (if credentials
+      this
+      (let [creds (try
+                    (credentials-from-json (:sa-json config))
+                    (catch Exception e
+                      (throw (ex-info "Sheets: could not build credentials from SA_JSON"
+                                      {:component :sheets} e))))]
+        (when (:startup-checks? config)
+          (try
+            (access-token creds)
+            (catch Exception e
+              (throw (ex-info "Sheets: Service Account could not fetch an access token (check SA_JSON)"
+                              {:component :sheets} e))))
+          (log/info "Sheets: Service Account token OK"))
+        (assoc this
+               :http-client (:client http)
+               :credentials creds))))
+  (stop [this]
+    (assoc this :http-client nil :credentials nil)))
+
+(defn new-sheets-client
+  []
+  (component/using (map->SheetsClient {})
+                   {:config :config
+                    :http   :http-client}))

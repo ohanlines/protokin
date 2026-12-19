@@ -9,5 +9,6 @@
     <appender-ref ref="STDOUT"/>
   </root>
 
-  <logger name="protokin" level="INFO"/>
+  <!-- INFO by default (prod, tests). The :dev alias sets -DLOG_LEVEL=DEBUG. -->
+  <logger name="protokin" level="${LOG_LEVEL:-INFO}"/>
 </configuration>
