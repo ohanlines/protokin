@@ -3,6 +3,7 @@
     [clojure.test :as t]
     [protokin.app.parser-test]
     [protokin.system.config-test]
+    [protokin.system.sheets-test]
     [protokin.system.system-test]
     [protokin.webhook-test]))
 
@@ -10,6 +11,7 @@
   [& _args]
   (let [{:keys [fail error]} (t/run-tests 'protokin.app.parser-test
                                           'protokin.system.config-test
+                                          'protokin.system.sheets-test
                                           'protokin.system.system-test
                                           'protokin.webhook-test)]
     (System/exit (if (zero? (+ fail error)) 0 1))))

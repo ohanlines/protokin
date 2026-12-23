@@ -76,3 +76,22 @@
         (is (= :sheets (:system-key (ex-data ex))))
         (is (re-find #"SA_JSON" (ex-message (ex-cause ex))))
         (component/stop (:system (ex-data ex)))))))
+
+(deftest telegram-startup-check-message-test
+  (testing "401/404 from getMe means the token was rejected"
+    (is (re-find #"bot token rejected"
+                 (telegram/startup-check-message
+                  (ex-info "x" {:status 401 :description "Unauthorized"}))))
+    (is (re-find #"bot token rejected"
+                 (telegram/startup-check-message (ex-info "x" {:status 404})))))
+  (testing "other HTTP errors report the status and description"
+    (let [msg (telegram/startup-check-message
+               (ex-info "x" {:status 502 :description "Bad Gateway"}))]
+      (is (re-find #"HTTP 502 \(Bad Gateway\)" msg))
+      (is (not (re-find #"token" msg)))))
+  (testing "no HTTP response means a network problem, not a bad token"
+    (let [msg (telegram/startup-check-message
+               (java.net.http.HttpConnectTimeoutException. "HTTP connect timed out"))]
+      (is (re-find #"cannot reach api\.telegram\.org" msg))
+      (is (re-find #"HTTP connect timed out" msg))
+      (is (not (re-find #"token" msg))))))

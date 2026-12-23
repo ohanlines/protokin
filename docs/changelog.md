@@ -1,3 +1,14 @@
+# Version 1.1.1
+Fixes:
+ - Sheet appends (`Transactions`, `Raw_Log`) use `insertDataOption=OVERWRITE` instead of `INSERT_ROWS`: rows fill the existing empty rows below the data, keeping their formatting and data validation, instead of inserting new rows that grow the sheet and copy the header's formatting. Any value pre-filled in empty rows (e.g. a `FALSE` checkbox) still counts as data, so keep the template's empty rows blank
+ - Telegram startup check tells failures apart: `401`/`404` from `getMe` reports a rejected `BOT_TOKEN`, other HTTP errors report the status and description, and no response reports that `api.telegram.org` cannot be reached
+
+Tests:
+ - `append-rows!` request shape (URL, `OVERWRITE`, body) and no request for an empty batch
+ - Telegram startup-check messages for token, HTTP and network failures
+
+---
+
 # Version 1.1.0
 Component lifecycle, startup checks and a REPL workflow. No change to bot commands or sheet layout.
 

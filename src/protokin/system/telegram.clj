@@ -102,6 +102,23 @@
                       {:status      (:status resp)
                        :description (:description body)})))))
 
+(defn startup-check-message
+  "Describe why the getMe startup check failed: a rejected token (401/404),
+  another HTTP error from Telegram, or no response at all (network)."
+  [e]
+  (let [{:keys [status description]} (ex-data e)]
+    (cond
+      (#{401 404} status)
+      "Telegram: bot token rejected (check BOT_TOKEN)"
+
+      status
+      (str "Telegram: getMe failed with HTTP " status
+           (when description (str " (" description ")")))
+
+      :else
+      (str "Telegram: cannot reach api.telegram.org (check network/IPv4/proxy): "
+           (or (ex-message e) (.getName (class e)))))))
+
 ;; ---------------------------------------------------------------------------
 ;; Component
 
@@ -118,7 +135,7 @@
           (let [bot (try
                       (get-me this')
                       (catch Exception e
-                        (throw (ex-info "Telegram: bot token rejected (check BOT_TOKEN)"
+                        (throw (ex-info (startup-check-message e)
                                         {:component :telegram} e))))]
             (log/info "Telegram: bot token OK" {:username (:username bot)})))
         this')))

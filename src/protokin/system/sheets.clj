@@ -85,12 +85,16 @@
                     :body         {:values rows}}))
 
 (defn append-rows!
-  "Append rows to a sheet range in a single batch call (USER_ENTERED)."
+  "Append rows after the last row with data in range-a1, in a single batch call (USER_ENTERED).
+   Uses OVERWRITE: rows are written into the existing empty rows below the data (keeping
+   their formatting and data validation) instead of inserting new rows. The sheet only
+   grows when it runs out of rows. Any value in the empty rows (e.g. a FALSE checkbox)
+   counts as data, so appends land after it."
   [client spreadsheet-id range-a1 rows]
   (when (seq rows)
     (sheets-request! client :post (str "/" spreadsheet-id "/values/" (url-encode range-a1) ":append")
                      {:query-params {"valueInputOption" "USER_ENTERED"
-                                     "insertDataOption" "INSERT_ROWS"}
+                                     "insertDataOption" "OVERWRITE"}
                       :body         {:values rows}})))
 
 (defn verify-sheet!
