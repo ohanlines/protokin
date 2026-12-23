@@ -153,3 +153,61 @@
           (is (= 200 (:status resp)))
           (is (str/includes? (:text (first @sent)) "Summary for 2026-12"))
           (is (str/includes? (:text (first @sent)) "186.000")))))))
+
+(deftest webhook-importrab-test
+  (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-xyz"}})
+        appended (atom [])
+        sent (atom [])
+        tx-rows (atom [])
+        reads (atom [])
+        importrab (fn [update-id text]
+                    (reset! sent [])
+                    (webhook-post connector "super-secret"
+                                  {:update_id update-id
+                                   :message {:message_id 40
+                                             :from {:id 42 :username "alice"}
+                                             :chat {:id 42 :type "private"}
+                                             :text text}}))]
+    (with-redefs [sheets/get-values (fn [_ _ range-a1 & [opts]]
+                                      (swap! reads conj {:range range-a1 :opts opts})
+                                      (case range-a1
+                                        "RAB_Templates!A2:F" [[true "Listrik" 500000 "Utilities" "Debit"]
+                                                              [false "Gym" 300000 "Sports & Fitness" "Credit"]
+                                                              [true "Netflix" 186000 "Entertainment" "Credit"]]
+                                        "Transactions!C2:E" @tx-rows))
+                  sheets/append-rows! (fn [_ _ range-a1 rows]
+                                        (swap! appended conj {:range range-a1 :rows rows}))
+                  telegram/send-message! (fn [_ _ text & _] (swap! sent conj text))]
+      (testing "imports active templates as Plan rows for the given month"
+        (is (= 200 (:status (importrab 7 "/importrab 2027-01"))))
+        (is (= {:unformatted? true} (:opts (first @reads))))
+        (is (= ["Raw_Log!A:E" "Transactions!A:K"] (mapv :range @appended)))
+        (is (= ["42" "40" "/importrab 2027-01" "RAB"]
+               (subvec (first (:rows (first @appended))) 1)))
+        (let [{:keys [range rows]} (second @appended)]
+          (is (= "Transactions!A:K" range))
+          (is (= [["2027-01-01" "'2027-01" "Plan" "Listrik" 500000 "Utilities" "Debit" false "" "40"]
+                  ["2027-01-01" "'2027-01" "Plan" "Netflix" 186000 "Entertainment" "Credit" false "" "40"]]
+                 (mapv #(subvec % 1) rows))))
+        (is (str/includes? (first @sent) "Imported 2 plan items for 2027-01"))
+        (is (str/includes? (first @sent) "686.000")))
+
+      (testing "skips items already planned for that month"
+        (reset! appended [])
+        (reset! tx-rows [["2027-01" "Plan" "Listrik"]])
+        (importrab 8 "/importrab 2027-01")
+        (is (= ["Netflix"] (mapv #(nth % 4) (:rows (second @appended)))))
+        (is (str/includes? (first @sent) "Skipped 1 item already planned")))
+
+      (testing "does nothing when everything is already imported"
+        (reset! appended [])
+        (reset! tx-rows [["2027-01" "Plan" "Listrik"] ["2027-01" "Plan" "Netflix"]])
+        (importrab 9 "/importrab 2027-01")
+        (is (empty? @appended))
+        (is (str/includes? (first @sent) "already imported")))
+
+      (testing "rejects an invalid month"
+        (reset! appended [])
+        (importrab 10 "/importrab januari")
+        (is (empty? @appended))
+        (is (str/includes? (first @sent) "Invalid month format"))))))

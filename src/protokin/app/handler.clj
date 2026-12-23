@@ -5,6 +5,7 @@
    [io.pedestal.interceptor :refer [interceptor]]
    [protokin.app.interceptors :refer [json-response]]
    [protokin.app.parser :as parser]
+   [protokin.app.rab :as rab]
    [protokin.app.registry :as registry]
    [protokin.system.sheets :as sheets]
    [protokin.system.telegram :as telegram])
@@ -33,6 +34,13 @@
         nil))
     (current-month timezone)))
 
+(defn- valid-month-or-next
+  [raw-month timezone]
+  (if (seq raw-month)
+    (valid-month-or-current raw-month timezone)
+    (.format (.plusMonths (YearMonth/now (ZoneId/of (or timezone "Asia/Jakarta"))) 1)
+             (DateTimeFormatter/ofPattern "yyyy-MM"))))
+
 (defn- handle-start!
   [{:keys [telegram config]} {:keys [chat-id]}]
   (let [template-url (or (:template-sheet-url config)
@@ -54,7 +62,7 @@
           "<code>kopi susu 25k\n"
           "grab ke kantor 45.000 transport cash\n"
           "netflix 186k ent cc</code>\n\n"
-          "<b>Commands:</b> /connect, /undo, /summary, /categories"))))
+          "<b>Commands:</b> /connect, /undo, /summary, /importrab, /categories"))))
 
 (defn- handle-categories!
   [{:keys [telegram]} {:keys [chat-id]}]
@@ -107,6 +115,59 @@
       (let [summary (sheets/read-monthly-summary sheets spreadsheet-id month)]
         (telegram/send-message! telegram chat-id (telegram/format-summary summary))))))
 
+(defn- read-rab-templates
+  "RAB_Templates rows, or nil when the tab is missing or unreadable."
+  [sheets spreadsheet-id]
+  (try
+    (sheets/get-values sheets spreadsheet-id rab/templates-range {:unformatted? true})
+    (catch clojure.lang.ExceptionInfo e
+      (log/warn e "Could not read RAB_Templates" {:spreadsheet-id spreadsheet-id})
+      nil)))
+
+(defn- handle-importrab!
+  [{:keys [sheets telegram config]} {:keys [chat-id user-id message-id text spreadsheet-id]} args]
+  (let [tz    (:timezone config)
+        month (valid-month-or-next (first args) tz)
+        reply #(telegram/send-message! telegram chat-id %)]
+    (if-not month
+      (reply "Invalid month format. Use <code>/importrab YYYY-MM</code> (e.g. <code>/importrab 2027-01</code>), or just <code>/importrab</code> for next month.")
+      (let [rows (read-rab-templates sheets spreadsheet-id)]
+        (if (nil? rows)
+          (reply "❌ Could not read the <b>RAB_Templates</b> tab. Make sure your sheet has it (see the Master Template).")
+          (let [templates (rab/active-templates rows)]
+            (if (empty? templates)
+              (reply "No active rows in <b>RAB_Templates</b>. Tick <b>Active</b> on the bills you want to plan.")
+              (let [existing          (rab/existing-plan-items
+                                       (sheets/get-values sheets spreadsheet-id "Transactions!C2:E")
+                                       month)
+                    {:keys [already]
+                     fresh :new}      (rab/split-new templates existing)
+                    skipped           (when (seq already)
+                                        (str "\n\nSkipped " (count already)
+                                             (if (= 1 (count already)) " item" " items")
+                                             " already planned for " month "."))]
+                (if (empty? fresh)
+                  (reply (str "RAB for <b>" month "</b> is already imported ("
+                              (count already) " plan items). Nothing to add."))
+                  (let [ts (now-jakarta-timestamp tz)]
+                    ;; Audit trail: same Raw_Log-before-Transactions order as expenses.
+                    (sheets/append-rows! sheets spreadsheet-id "Raw_Log!A:E"
+                                         [[ts (str user-id) (str message-id) text "RAB"]])
+                    (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K"
+                                         (rab/plan-rows fresh {:ts     ts
+                                                               :month  month
+                                                               :msg-id message-id}))
+                    (reply (str "📋 <b>Imported " (count fresh)
+                                (if (= 1 (count fresh)) " plan item" " plan items")
+                                " for " month "</b> ("
+                                (telegram/format-idr (reduce + 0 (map :amount fresh))) ")\n\n"
+                                (->> fresh
+                                     (map #(str "• " (telegram/html-escape (:item %))
+                                                " — " (telegram/format-idr (:amount %))))
+                                     (str/join "\n"))
+                                skipped
+                                "\n\nUse /undo to remove them."))))))))))))
+
 (defn- expense->transaction-row
   [ts msg-id {:keys [date month entry-type item amount category payment paid? info]}]
   [ts
@@ -158,14 +219,15 @@
                      :help       (handle-start! deps upd)
                      :categories (handle-categories! deps upd)
                      :connect    (handle-connect! deps upd raw-args)
-                     (:undo :summary)
+                     (:undo :summary :importrab)
                      (if-not spreadsheet-id
                        (telegram/send-message!
                         (:telegram deps) chat-id
                         "You haven't connected a Google Sheet yet. Run /start first, then <code>/connect &lt;url&gt;</code>.")
                        (case command
-                         :undo    (handle-undo! deps upd)
-                         :summary (handle-summary! deps upd args)))
+                         :undo      (handle-undo! deps upd)
+                         :summary   (handle-summary! deps upd args)
+                         :importrab (handle-importrab! deps upd args)))
                      (telegram/send-message!
                       (:telegram deps) chat-id
                       "Unknown command. Use /start for help or send expense lines like <code>kopi 25k</code>."))

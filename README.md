@@ -37,6 +37,7 @@ Lifecycle is managed with [Component](https://github.com/stuartsierra/component)
 - `/connect <sheet-url-or-id>` — Verify Editor access and link your Google Sheet
 - `/undo` — Delete rows from your last recorded message in `Transactions`
 - `/summary [YYYY-MM]` — Monthly Cash, Debit, Credit totals and unpaid CC balance
+- `/importrab [YYYY-MM]` — Copy active `RAB_Templates` rows into `Transactions` as `Plan` rows (defaults to next month; skips items already planned)
 - `/categories` — List the 19 canonical categories
 
 Multi-line expense syntax:
@@ -88,7 +89,7 @@ curl -X POST http://localhost:8080/webhook \
 
 ## API Tests (Bruno)
 
-A Bruno collection is in [`bruno/`](bruno/) with `local` and `cloud-run` environments and assertions for `/health`, unauthorized secret rejection (`401`), and all bot commands (`/start`, `/help`, `/categories`, `/connect`, multi-line expenses, `/summary`, `/undo`, and unknown command).
+A Bruno collection is in [`bruno/`](bruno/) with `local` and `cloud-run` environments and assertions for `/health`, unauthorized secret rejection (`401`), and all bot commands (`/start`, `/help`, `/categories`, `/connect`, multi-line expenses, `/summary`, `/importrab`, `/undo`, and unknown command).
 
 1. Open `bruno/` in Bruno (or use `@usebruno/cli`) and fill in `webhookSecret`, `chatId`, `userId`, and `sheetUrl` in `bruno/environments/local.bru` (or `cloud-run.bru`).
 2. Run the collection in sequence (`01` through `10` — `06` connects the sheet, `07` logs expenses, `08` summarizes, and `09` undoes `07`):
@@ -99,5 +100,5 @@ cd bruno && bru run --env local
 
 ## Setup & Deployment
 
-- Google Sheets schema & Apps Script: [docs/sheet-setup.md](docs/sheet-setup.md)
+- Google Sheets schema & RAB import: [docs/sheet-setup.md](docs/sheet-setup.md)
 - Google Cloud Run deployment & `setWebhook`: [docs/deployment.md](docs/deployment.md)

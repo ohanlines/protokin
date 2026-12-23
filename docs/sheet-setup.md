@@ -75,35 +75,14 @@ List the 19 canonical category labels in column A (`Food & Drink`, `Groceries`, 
 
 ---
 
-## 3. Bound Apps Script (`Generate Next Month RAB`)
+## 3. Monthly RAB import (`/importrab`)
 
-In the Master Template, open **Extensions → Apps Script** and paste:
+No Apps Script is needed. The bot copies recurring bills into `Transactions` itself:
 
-```javascript
-function onOpen() {
-  SpreadsheetApp.getUi()
-    .createMenu("Budget Tools")
-    .addItem("Generate Next Month RAB", "generateNextMonthRAB")
-    .addToUi();
-}
+* `/importrab` plans **next month**; `/importrab 2027-01` plans a specific month.
+* Every `RAB_Templates` row with `Active` ticked and a `Transaksi` becomes a `Transactions` row with `Date` = the 1st of that month, `Entry_Type` = `Plan`, `Dah Bayar?` = `FALSE`, and `Msg_ID` = the command's Telegram message ID.
+* Items already planned for that month (same `Transaksi`, `Entry_Type` = `Plan`) are skipped, so running it twice adds nothing. Edit the existing row instead of re-importing it.
+* Each import is logged in `Raw_Log` (`Raw_Text` = the command, `Parse_Status` = `RAB`).
+* `/undo` right after removes the whole imported batch.
 
-function generateNextMonthRAB() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tpl = ss.getSheetByName("RAB_Templates");
-  const tx = ss.getSheetByName("Transactions");
-  const rows = tpl.getDataRange().getValues().slice(1);
-  const now = new Date();
-  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const dateStr = Utilities.formatDate(nextMonth, "Asia/Jakarta", "yyyy-MM-dd");
-  const monthStr = "'" + dateStr.slice(0, 7);
-  const ts = new Date().toISOString();
-
-  const out = rows
-    .filter(r => r[0] === true && r[1])
-    .map(r => [ts, dateStr, monthStr, "Plan", r[1], r[2], r[3], r[4], false, r[5] || "", "RAB"]);
-
-  if (out.length > 0) {
-    tx.getRange(tx.getLastRow() + 1, 1, out.length, out[0].length).setValues(out);
-  }
-}
-```
+If an older copy of the Master Template still has the bound `Generate Next Month RAB` script, delete it via **Extensions → Apps Script**: it is no longer used and asks every user for OAuth consent.

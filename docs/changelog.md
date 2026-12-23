@@ -1,3 +1,22 @@
+# Version 1.2.0
+Features:
+ - `/importrab [YYYY-MM]`: copies every active `RAB_Templates` row into `Transactions` as a `Plan` row dated the 1st of the month (defaults to next month, `Asia/Jakarta`). Items already planned for that month are skipped, and `/undo` removes the imported batch
+ - Duplicate check reads `Transactions` (not `Raw_Log`), so a batch removed with `/undo` can be imported again. An item counts as planned when a row has the same `Month`, `Entry_Type` = `Plan` and the same `Transaksi` (trimmed, case-sensitive)
+ - `/start` lists `/importrab`
+ - Each import is recorded in `Raw_Log` with `Parse_Status` = `RAB` (written before `Transactions`, like expenses). Nothing is logged when every item was already planned
+ - Replaces the bound "Generate Next Month RAB" Apps Script, so copies of the Master Template no longer need OAuth consent. Delete the script from existing copies
+
+Internals:
+ - `sheets/get-values` takes `{:unformatted? true}` to read raw numbers and checkbox booleans
+ - New pure namespace `protokin.app.rab`
+
+Tests:
+ - `protokin.app.rab` row filtering, Plan row shape, duplicate detection
+ - `/importrab` webhook flow: `Raw_Log` before `Transactions`, import, skip duplicates, nothing to add, invalid month
+ - Bruno request `11-cmd-importrab.bru`
+
+---
+
 # Version 1.1.1
 Fixes:
  - Sheet appends (`Transactions`, `Raw_Log`) use `insertDataOption=OVERWRITE` instead of `INSERT_ROWS`: rows fill the existing empty rows below the data, keeping their formatting and data validation, instead of inserting new rows that grow the sheet and copy the header's formatting. Any value pre-filled in empty rows (e.g. a `FALSE` checkbox) still counts as data, so keep the template's empty rows blank
