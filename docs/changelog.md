@@ -1,4 +1,6 @@
 # Version 1.2.0
+Pushed: 2026-12-23
+
 Features:
  - `/importrab [YYYY-MM]`: copies every active `RAB_Templates` row into `Transactions` as a `Plan` row dated the 1st of the month (defaults to next month, `Asia/Jakarta`). Items already planned for that month are skipped, and `/undo` removes the imported batch
  - Duplicate check reads `Transactions` (not `Raw_Log`), so a batch removed with `/undo` can be imported again. An item counts as planned when a row has the same `Month`, `Entry_Type` = `Plan` and the same `Transaksi` (trimmed, case-sensitive)
@@ -18,6 +20,8 @@ Tests:
 ---
 
 # Version 1.1.1
+Pushed: 2026-12-23
+
 Fixes:
  - Sheet appends (`Transactions`, `Raw_Log`) use `insertDataOption=OVERWRITE` instead of `INSERT_ROWS`: rows fill the existing empty rows below the data, keeping their formatting and data validation, instead of inserting new rows that grow the sheet and copy the header's formatting. Any value pre-filled in empty rows (e.g. a `FALSE` checkbox) still counts as data, so keep the template's empty rows blank
  - Telegram startup check tells failures apart: `401`/`404` from `getMe` reports a rejected `BOT_TOKEN`, other HTTP errors report the status and description, and no response reports that `api.telegram.org` cannot be reached
@@ -29,6 +33,8 @@ Tests:
 ---
 
 # Version 1.1.0
+Pushed: 2026-12-19
+
 Component lifecycle, startup checks and a REPL workflow. No change to bot commands or sheet layout.
 
 Startup:
@@ -52,6 +58,8 @@ Internals:
 ---
 
 # Version 1.0.0
+Pushed: 2026-12-15
+
 Full rewrite: serverless, stateless, multi-user bot on Google Cloud Run with Bring-Your-Own-Google-Sheet storage.
 
 Breaking changes:
@@ -83,6 +91,8 @@ Docs:
 ---
 
 # Version 0.0.1
+Pushed: 2026-03-14
+
 Rename commands:
  - /set-passphrase to /setpass
  - /change-passphrase to /changepass
@@ -96,6 +106,8 @@ Add categories: groceries, travel, utilities, beauty, sport, tools, work
 ---
 
 # Version 0.0.0
+Pushed: 2026-03-05
+
 - Initial bot commands:
  - `/start`
  - `/set-passphrase`
