@@ -72,10 +72,16 @@
                    {:query-params {"fields" "properties.title,sheets.properties"}}))
 
 (defn get-values
-  "Read cell values for an A1 range (e.g. \"Transactions!A2:K\"). Returns vector of rows."
-  [client spreadsheet-id range-a1]
-  (let [resp (sheets-request! client :get (str "/" spreadsheet-id "/values/" (url-encode range-a1)))]
-    (vec (or (:values resp) []))))
+  "Read cell values for an A1 range (e.g. \"Transactions!A2:K\"). Returns vector of rows.
+   Values are formatted strings by default; pass {:unformatted? true} to get raw numbers
+   and booleans (checkboxes as true/false, amounts as numbers)."
+  ([client spreadsheet-id range-a1]
+   (get-values client spreadsheet-id range-a1 nil))
+  ([client spreadsheet-id range-a1 {:keys [unformatted?]}]
+   (let [resp (sheets-request! client :get (str "/" spreadsheet-id "/values/" (url-encode range-a1))
+                               (when unformatted?
+                                 {:query-params {"valueRenderOption" "UNFORMATTED_VALUE"}}))]
+     (vec (or (:values resp) [])))))
 
 (defn update-values!
   "Overwrite values in a specific A1 range."

@@ -1,0 +1,47 @@
+meta {
+  name: Command - /importrab
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/webhook
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-Telegram-Bot-Api-Secret-Token: {{webhookSecret}}
+}
+
+body:json {
+  {
+    "update_id": 10010,
+    "message": {
+      "message_id": 110,
+      "from": {
+        "id": {{userId}},
+        "username": "{{username}}"
+      },
+      "chat": {
+        "id": {{chatId}},
+        "type": "private"
+      },
+      "text": "/importrab"
+    }
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.ok: eq true
+}
+
+tests {
+  test("/importrab returns HTTP 200 ok without unhandled error", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().ok).to.equal(true);
+    expect(res.getBody().handled).to.not.equal(false);
+  });
+}
