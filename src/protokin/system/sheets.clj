@@ -233,8 +233,11 @@
                     acc'       (if (and (= "Credit" payment) (not paid?))
                                  (update acc :unpaid-cc + amount)
                                  acc)]
+                ;; Spending = Actual rows + ticked Plan bills (a paid bill has no Actual row).
                 (if (and (= month target-month)
-                         (or (str/blank? entry-type) (= "Actual" entry-type)))
+                         (or (str/blank? entry-type)
+                             (= "Actual" entry-type)
+                             (and (= "Plan" entry-type) paid? (not= "Budget" payment))))
                   (case payment
                     "Cash"   (update acc' :cash + amount)
                     "Debit"  (update acc' :debit + amount)

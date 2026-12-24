@@ -37,7 +37,7 @@ Lifecycle is managed with [Component](https://github.com/stuartsierra/component)
 - `/connect <sheet-url-or-id>` — Verify Editor access and link your Google Sheet
 - `/undo` — Delete rows from your last recorded message in `Transactions`
 - `/summary [YYYY-MM]` — Monthly Cash, Debit, Credit totals and unpaid CC balance
-- `/importrab [YYYY-MM]` — Copy active `RAB_Templates` rows into `Transactions` as `Plan` rows (defaults to next month; skips items already planned)
+- `/importrab [YYYY-MM]` — Copy active `RAB_Templates` rows into `Transactions` as `Plan` rows (defaults to next month; skips items already planned). Use `Payment` = `Budget` for allowances like `Uang Jajan`
 - `/categories` — List the 19 canonical categories
 
 Multi-line expense syntax:
@@ -49,7 +49,7 @@ netflix 186000 ent cc
 by.u paket 100k cc paid
 ```
 
-Defaults: `Date` = today (`Asia/Jakarta`), `Entry_Type` = `Actual`, `Category` = keyword-inferred or `Other`, `Payment` = `Debit`, `Dah Bayar?` = `FALSE` if `Credit` else `TRUE`.
+Defaults: `Date` = today (`Asia/Jakarta`), `Entry_Type` = `Actual`, `Category` = keyword-inferred or `Other`, `Payment` = `Debit`, `Paid?` = `FALSE` if `Credit` else `TRUE`.
 
 ## Local Development & Testing
 

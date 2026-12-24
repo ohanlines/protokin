@@ -54,6 +54,7 @@
           "<b>Setup (once):</b>\n"
           "1. Open the Master Template and click <b>File → Make a copy</b>:\n"
           (telegram/html-escape template-url) "\n"
+          "In the copy dialog you can change the <b>Folder</b> to save it anywhere in your Drive.\n"
           "2. Share your copy as <b>Editor</b> with:\n"
           "<code>" (telegram/html-escape sa-email) "</code>\n"
           "3. Link your sheet:\n"
