@@ -24,7 +24,12 @@
   (is (= [["2026-12-23T10:00:00+07:00" "2027-01-01" "'2027-01" "Plan"
            "Listrik" 500000 "Utilities" "Debit" false "PLN" "77"]]
          (rab/plan-rows [{:item "Listrik" :amount 500000 :category "Utilities" :payment "Debit" :info "PLN"}]
-                        {:ts "2026-12-23T10:00:00+07:00" :month "2027-01" :msg-id 77}))))
+                        {:ts "2026-12-23T10:00:00+07:00" :month "2027-01" :msg-id 77})))
+  (testing "Budget rows leave Paid? blank"
+    (is (= [["ts" "2027-01-01" "'2027-01" "Plan"
+             "Uang Jajan" 500000 "Food & Drink" "Budget" "" "" "77"]]
+           (rab/plan-rows [{:item "Uang Jajan" :amount 500000 :category "Food & Drink" :payment "Budget" :info ""}]
+                          {:ts "ts" :month "2027-01" :msg-id 77})))))
 
 (deftest existing-plan-items-test
   (let [tx-rows [["2027-01" "Plan" "Listrik"]

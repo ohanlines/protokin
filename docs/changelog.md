@@ -1,3 +1,27 @@
+# Version 1.3.0
+Pushed: 2026-12-24
+
+Features:
+ - `Budget` payment type for `RAB_Templates` / `Plan` rows: a spending allowance (e.g. `Uang Jajan`) rather than a bill. `/importrab` leaves its `Paid?` blank, so it no longer reads as an unpaid bill
+ - Ticked `Plan` bills count as spending: `/summary` (when it falls back to `Transactions`) adds `Plan` rows with `Paid?` = `TRUE` and `Payment` other than `Budget` to the monthly Cash, Debit, Credit totals, since a paid bill has no separate `Actual` row
+ - `/start` mentions that the copy's **Folder** can be changed in the **Make a copy** dialog
+
+Docs:
+ - `sheet-setup.md`: bills vs budgets, `Budget` in the `Payment` dropdowns, new `CC_&_Cashflow` and `Dashboard` formulas, the `README` tab, and headers synced with the Master Template (`Biaya` → `Nominal`, `Dah Bayar?` → `Paid?`)
+ - `README.md`: `/importrab` line mentions `Payment` = `Budget`
+
+Master Template:
+ - `Budget` added to the `Payment` dropdowns (`Transactions!H`, `RAB_Templates!E`)
+ - `CC_&_Cashflow` monthly Cash/Debit/Credit and `Dashboard` Actual add ticked `Plan` bills (`Dashboard` excludes `Budget` rows)
+ - `README` tab rewritten in Indonesian and explains bills vs budgets
+ - Existing copies keep their old dropdowns and formulas: update them by hand
+
+Tests:
+ - `plan-rows` leaves `Paid?` blank for `Budget` rows
+ - Monthly summary from `Transactions`: ticked bills count, unticked bills and `Budget` rows do not, unpaid CC only from unticked `Credit` rows
+
+---
+
 # Version 1.2.0
 Pushed: 2026-12-23
 

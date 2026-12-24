@@ -4,7 +4,7 @@
    [clojure.string :as str]))
 
 (def templates-range
-  "RAB_Templates columns: A Active, B Transaksi, C Biaya, D Category, E Payment, F Info."
+  "RAB_Templates columns: A Active, B Transaksi, C Nominal, D Category, E Payment, F Info."
   "RAB_Templates!A2:F")
 
 (defn- active?
@@ -15,7 +15,7 @@
     :else        false))
 
 (defn- ->amount
-  "Biaya is read unformatted, so it is normally a number already."
+  "Nominal is read unformatted, so it is normally a number already."
   [v]
   (cond
     (number? v) (long (Math/round (double v)))
@@ -41,8 +41,15 @@
                   :info     (or (->text (nth row 5 nil)) "")})))
        vec))
 
+(defn budget?
+  "A Budget row is a spending allowance (e.g. Uang Jajan), not a bill: it is settled by
+   many Actual rows, so Paid? does not apply to it."
+  [payment]
+  (= "Budget" payment))
+
 (defn plan-rows
-  "Transactions rows (A:K) for the given templates, dated the 1st of month (YYYY-MM)."
+  "Transactions rows (A:K) for the given templates, dated the 1st of month (YYYY-MM).
+   Paid? is FALSE for bills and blank for Budget rows."
   [templates {:keys [ts month msg-id]}]
   (mapv (fn [{:keys [item amount category payment info]}]
           [ts
@@ -53,7 +60,7 @@
            amount
            category
            payment
-           false
+           (if (budget? payment) "" false)
            info
            (str msg-id)])
         templates))
