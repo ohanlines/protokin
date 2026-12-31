@@ -10,6 +10,10 @@ Create a private Google Sheet and rename the first tab to `Registry`.
 | B | `username` |
 | C | `spreadsheet_id` |
 | D | `connected_at` |
+| E | `provider` |
+| F | `approved?` (checkbox) |
+
+`/start` from someone new appends a row with their ID and username, blank `spreadsheet_id` and `connected_at`, `provider` = `tg`, and `approved?` = `FALSE`. Turn column F into checkboxes (**Insert → Checkbox**) and tick a row to let that user in; untick it to block them again (takes effect within about a minute). A blank `approved?` counts as not approved. The bot never writes column E or F of an existing row, so users cannot approve themselves.
 
 Share this sheet as **Editor** with your Service Account `client_email`, and set its spreadsheet ID as `REGISTRY_SHEET_ID`.
 

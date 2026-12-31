@@ -6,7 +6,8 @@ Serverless, stateless Telegram expense bot built with Clojure (`deps.edn`), Pede
 
 - **No database, no polling, no VM:** Telegram sends updates via HTTPS `POST /webhook` with `X-Telegram-Bot-Api-Secret-Token`.
 - **Bring-Your-Own-Sheet:** Each user copies the Master Template Google Sheet, shares it with the bot's Service Account as Editor, and links it via `/connect <url>`.
-- **Registry Cache:** A 1-tab Registry Google Sheet maps `telegram_user_id -> spreadsheet_id`, cached in-memory per instance.
+- **Registry Cache:** A 1-tab Registry Google Sheet maps `telegram_user_id -> spreadsheet_id`, cached in-memory per instance for up to 60 seconds.
+- **Owner Approval:** `/start` adds a pending Registry row. Nobody can connect a sheet or log expenses until the owner ticks `approved?` on that row; unticking it blocks the user again within about a minute.
 - **Write-Ahead Safety:** Every expense message is appended to `Raw_Log` before batch-appending parsed rows to `Transactions`.
 
 ## Environment Variables
@@ -18,6 +19,7 @@ See [`.env.example`](.env.example):
 - `REGISTRY_SHEET_ID`: Spreadsheet ID of the admin-owned Registry Sheet
 - `SA_JSON`: Google Service Account JSON string (with Google Sheets API enabled)
 - `TEMPLATE_SHEET_URL`: Shareable URL to the Master Template Google Sheet
+- `ADMIN_CHAT_ID`: Optional. Your Telegram user ID: the bot messages you when someone new sends `/start`
 - `DEFAULT_TIMEZONE`: Defaults to `Asia/Jakarta`
 - `PORT`: HTTP port (defaults to `8080`)
 - `STARTUP_CHECKS`: Set to `false` to skip the live startup checks (defaults to `true`)
@@ -33,7 +35,7 @@ Lifecycle is managed with [Component](https://github.com/stuartsierra/component)
 
 ## Commands & Expense Syntax
 
-- `/start` — Master Template link, Service Account email, and setup instructions
+- `/start` — First time: requests access (adds a pending Registry row and alerts the owner). Once approved: Master Template link, Service Account email, and setup instructions
 - `/connect <sheet-url-or-id>` — Verify Editor access and link your Google Sheet
 - `/undo` — Delete rows from your last recorded message in `Transactions`
 - `/summary [YYYY-MM]` — Monthly Cash, Debit, Credit totals and unpaid CC balance

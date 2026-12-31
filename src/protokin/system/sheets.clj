@@ -200,7 +200,7 @@
                     0))
     :else       0))
 
-(defn- truthy-checkbox?
+(defn truthy-checkbox?
   [v]
   (cond
     (boolean? v) v

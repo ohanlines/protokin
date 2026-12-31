@@ -23,6 +23,8 @@ gcloud run deploy protokin \
   --set-secrets "BOT_TOKEN=protokin-bot-token:latest,WEBHOOK_SECRET=protokin-webhook-secret:latest,SA_JSON=protokin-sa-json:latest"
 ```
 
+Optional: add `ADMIN_CHAT_ID=<your Telegram user ID>` to `--set-env-vars` to get a message when someone new sends `/start`.
+
 ## 3. Register Telegram Webhook
 
 Replace `<SERVICE_URL>` with the Cloud Run HTTPS URL:

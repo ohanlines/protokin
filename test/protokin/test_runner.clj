@@ -3,6 +3,7 @@
     [clojure.test :as t]
     [protokin.app.parser-test]
     [protokin.app.rab-test]
+    [protokin.app.registry-test]
     [protokin.system.config-test]
     [protokin.system.sheets-test]
     [protokin.system.system-test]
@@ -12,6 +13,7 @@
   [& _args]
   (let [{:keys [fail error]} (t/run-tests 'protokin.app.parser-test
                                           'protokin.app.rab-test
+                                          'protokin.app.registry-test
                                           'protokin.system.config-test
                                           'protokin.system.sheets-test
                                           'protokin.system.system-test

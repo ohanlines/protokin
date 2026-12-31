@@ -64,7 +64,8 @@
                  ((:enter bp) ctx')))})))
 
 (defn resolve-tenant
-  "Extracts Telegram message metadata and resolves :spreadsheet-id via Registry."
+  "Extracts Telegram message metadata and resolves the sender's Registry record:
+   :registered? (has a row), :approved? (owner ticked it) and :spreadsheet-id."
   [reg]
   (interceptor
    {:name  ::resolve-tenant
@@ -74,8 +75,10 @@
                    from           (:from msg)
                    chat           (:chat msg)
                    user-id        (:id from)
-                   spreadsheet-id (when user-id
-                                    (registry/lookup-spreadsheet-id reg user-id))]
+                   user           (when (and user-id (= "private" (:type chat)))
+                                    (registry/lookup-user reg user-id))
+                   approved?      (boolean (:approved? user))
+                   spreadsheet-id (when approved? (:spreadsheet-id user))]
                (assoc context :protokin/update
                       {:update-id      (:update_id update)
                        :message-id     (:message_id msg)
@@ -85,4 +88,6 @@
                        :username       (:username from)
                        :first-name     (:first_name from)
                        :text           (:text msg)
+                       :registered?    (some? user)
+                       :approved?      approved?
                        :spreadsheet-id spreadsheet-id})))}))

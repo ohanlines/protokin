@@ -1,3 +1,28 @@
+# Version 1.4.0
+Pushed: 2027-01-01
+
+Features:
+ - Owner approval: a new `approved?` checkbox column in the Registry. Users can only `/connect` a sheet and log expenses once the owner ticks their row; unticking blocks them again
+ - `/start` from someone new adds a pending Registry row (ID, username, `provider` = `tg`, `approved?` = `FALSE`) and replies "Access requested" with their ID. Setup instructions (template link, Service Account email) are only shown after approval
+ - Unapproved users get "Still waiting for approval"; users with no row are told to send `/start` first. Neither ever triggers a Google Sheets call on their behalf
+ - Optional `ADMIN_CHAT_ID`: the bot messages the owner when someone new sends `/start`. A failed alert never breaks the user's reply
+
+Internals:
+ - Registry cache expires after 60 seconds, so changes to `approved?` take effect without a restart (before, known users were cached until the instance restarted)
+ - Registry reads `A2:F` and keeps pending rows without a `spreadsheet_id`. `/connect` writes only columns B-D, never `provider` or `approved?`
+ - New `registry/lookup-user` and `registry/ensure-pending-user!`; `sheets/truthy-checkbox?` is public
+
+Upgrade (do this BEFORE deploying, or every existing user is blocked):
+ - Registry: add headers `provider` (E) and `approved?` (F), turn column F into checkboxes, put `tg` in E and tick F for every user who should keep access, including yourself
+ - Optional: set `ADMIN_CHAT_ID`
+
+Tests:
+ - Approval flow: unknown user, first `/start` (row + admin alert), repeat `/start`, pending user blocked from `/connect` and expenses, approval, `/connect` writes B-D only, unticking blocks after cache expiry
+ - Failed admin alert still answers the user
+ - Registry rows: pending rows kept, blank `approved?` blocks, other providers skipped; cache TTL; `ensure-pending-user!` never touches existing rows
+
+---
+
 # Version 1.3.0
 Pushed: 2026-12-24
 
