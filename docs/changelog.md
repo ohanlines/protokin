@@ -1,5 +1,4 @@
-# Version 1.4.0
-Pushed: 2027-01-01
+# Unreleased
 
 Features:
  - Owner approval: a new `approved?` checkbox column in the Registry. Users can only `/connect` a sheet and log expenses once the owner ticks their row; unticking blocks them again
@@ -27,7 +26,7 @@ Tests:
 ---
 
 # Version 1.3.0
-Pushed: 2026-12-24
+Released: 2026-12-24
 
 Features:
  - `Budget` payment type for `RAB_Templates` / `Plan` rows: a spending allowance (e.g. `Uang Jajan`) rather than a bill. `/importrab` leaves its `Paid?` blank, so it no longer reads as an unpaid bill
@@ -51,7 +50,7 @@ Tests:
 ---
 
 # Version 1.2.0
-Pushed: 2026-12-23
+Released: 2026-12-23
 
 Features:
  - `/importrab [YYYY-MM]`: copies every active `RAB_Templates` row into `Transactions` as a `Plan` row dated the 1st of the month (defaults to next month, `Asia/Jakarta`). Items already planned for that month are skipped, and `/undo` removes the imported batch
@@ -72,7 +71,7 @@ Tests:
 ---
 
 # Version 1.1.1
-Pushed: 2026-12-23
+Released: 2026-12-23
 
 Fixes:
  - Sheet appends (`Transactions`, `Raw_Log`) use `insertDataOption=OVERWRITE` instead of `INSERT_ROWS`: rows fill the existing empty rows below the data, keeping their formatting and data validation, instead of inserting new rows that grow the sheet and copy the header's formatting. Any value pre-filled in empty rows (e.g. a `FALSE` checkbox) still counts as data, so keep the template's empty rows blank
@@ -85,7 +84,7 @@ Tests:
 ---
 
 # Version 1.1.0
-Pushed: 2026-12-19
+Released: 2026-12-19
 
 Component lifecycle, startup checks and a REPL workflow. No change to bot commands or sheet layout.
 
@@ -110,7 +109,7 @@ Internals:
 ---
 
 # Version 1.0.0
-Pushed: 2026-12-15
+Released: 2026-12-15
 
 Full rewrite: serverless, stateless, multi-user bot on Google Cloud Run with Bring-Your-Own-Google-Sheet storage.
 
@@ -143,7 +142,7 @@ Docs:
 ---
 
 # Version 0.0.1
-Pushed: 2026-03-14
+Released: 2026-03-14
 
 Rename commands:
  - /set-passphrase to /setpass
@@ -158,7 +157,7 @@ Add categories: groceries, travel, utilities, beauty, sport, tools, work
 ---
 
 # Version 0.0.0
-Pushed: 2026-03-05
+Released: 2026-03-05
 
 - Initial bot commands:
  - `/start`
