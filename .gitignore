@@ -17,3 +17,6 @@ target/
 
 # Notes
 DEPLOYMENTS.MD
+
+# macOS
+.DS_Store

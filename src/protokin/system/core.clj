@@ -46,7 +46,9 @@
                      (when system
                        (try (component/stop system) (catch Exception _ nil)))
                      (System/exit 1))))]
-    (log/info "Protokin webhook server started" {:port (:port cfg)})
+    (log/info "Protokin webhook server started" {:port    (:port cfg)
+                                                 :version (:app-version cfg)
+                                                 :commit  (:app-commit cfg)})
     (.addShutdownHook
      (Runtime/getRuntime)
      (Thread. ^Runnable #(component/stop system)))

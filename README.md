@@ -23,6 +23,7 @@ See [`.env.example`](.env.example):
 - `DEFAULT_TIMEZONE`: Defaults to `Asia/Jakarta`
 - `PORT`: HTTP port (defaults to `8080`)
 - `STARTUP_CHECKS`: Set to `false` to skip the live startup checks (defaults to `true`)
+- `APP_VERSION` / `APP_COMMIT`: Set by `scripts/deploy.sh` from the release tag; reported by `/health` (`version` is `dev` when unset)
 
 On startup the system runs three live checks: Telegram `getMe` (bot token), a Service Account token fetch (`SA_JSON`), and a Registry Sheet read (`REGISTRY_SHEET_ID` shared with the Service Account). If any check fails, the process exits with code 1 and logs which component failed, so a misconfigured Cloud Run revision never becomes ready.
 

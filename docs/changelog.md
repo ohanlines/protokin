@@ -12,12 +12,19 @@ Internals:
  - New `registry/lookup-user` and `registry/ensure-pending-user!`; `sheets/truthy-checkbox?` is public
  - `sheets/append-rows!` takes `{:checkbox-col "I"}`: after the append, one `batchUpdate` puts a checkbox (`BOOLEAN` data validation) on that column for every appended row holding `TRUE`/`FALSE` (blank cells, e.g. `Budget` rows, are skipped). Used for Transactions `Paid?` (I) and Registry `approved?` (F). Pre-formatted checkbox columns hold `FALSE`, which counts as data and pushes appends below them, so the bot adds checkboxes per row instead. The tab's `sheetId` is cached per spreadsheet; a failed checkbox step is logged and never fails the append. Costs one extra write request per append (Sheets quota: 60 writes/min for the Service Account)
 
+Release process:
+ - Versions are given at deploy time: PRs add notes under `# Unreleased`; a release commit renames it to `# Version X.Y.Z` with a `Released:` date, tags it `vX.Y.Z` and deploys that tag. Older entries' `Pushed:` dates are now `Released:`, and `v1.0.0`-`v1.3.0` are tagged on their commits
+ - `scripts/deploy.sh [--dry-run]`: deploys the tag at `HEAD` to Cloud Run. Refuses a dirty tree, an untagged `HEAD`, a tag missing from `origin` or pointing elsewhere, or a missing changelog section. Sets `APP_VERSION` / `APP_COMMIT`, names the revision after the tag, then checks `/health`
+ - `/health` returns `{"status":"ok","version":"vX.Y.Z","commit":"abc1234"}` (`version` is `dev` locally), and the startup log includes both
+ - `.DS_Store` is git-ignored, so macOS folders do not block the clean-tree check
+
 Upgrade (do this BEFORE deploying, or every existing user is blocked):
  - Registry: add headers `provider` (E) and `approved?` (F), put `tg` in E and add a ticked checkbox in F for every user who should keep access, including yourself. Do not turn the whole column into checkboxes: leave F blank below the last row (no checkboxes, no data validation), or new `/start` rows land below the last `FALSE`
  - Transactions (Master Template and existing copies): clear any checkboxes or `FALSE` left in column I below the data, for the same reason
  - Optional: set `ADMIN_CHAT_ID`
 
 Tests:
+ - `/health` reports `dev` by default and `APP_VERSION` / `APP_COMMIT` when set; config reads both
  - Approval flow: unknown user, first `/start` (row + admin alert), repeat `/start`, pending user blocked from `/connect` and expenses, approval, `/connect` writes B-D only, unticking blocks after cache expiry
  - Failed admin alert still answers the user
  - `append-rows!` checkboxes: only boolean rows get one (contiguous rows share a range), `sheetId` cached after the first lookup, no `batchUpdate` when no row has a boolean, a failed checkbox step still returns the append
