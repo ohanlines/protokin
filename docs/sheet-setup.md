@@ -13,7 +13,9 @@ Create a private Google Sheet and rename the first tab to `Registry`.
 | E | `provider` |
 | F | `approved?` (checkbox) |
 
-`/start` from someone new appends a row with their ID and username, blank `spreadsheet_id` and `connected_at`, `provider` = `tg`, and `approved?` = `FALSE`. Turn column F into checkboxes (**Insert → Checkbox**) and tick a row to let that user in; untick it to block them again (takes effect within about a minute). A blank `approved?` counts as not approved. The bot never writes column E or F of an existing row, so users cannot approve themselves.
+`/start` from someone new appends a row with their ID and username, blank `spreadsheet_id` and `connected_at`, `provider` = `tg`, and `approved?` = `FALSE`, and puts a checkbox on that row's F cell. Tick it to let that user in; untick it to block them again (takes effect within about a minute). A blank `approved?` counts as not approved. The bot never writes column E or F of an existing row, so users cannot approve themselves.
+
+Leave column F **blank below the last row**: no checkboxes, no data validation. **Insert → Checkbox** fills every cell with `FALSE`, which counts as data, so new rows would land below the last checkbox instead of the next empty row. For a row you add by hand, insert its checkbox on that one cell.
 
 Share this sheet as **Editor** with your Service Account `client_email`, and set its spreadsheet ID as `REGISTRY_SHEET_ID`.
 
@@ -39,7 +41,7 @@ Never place totals at the bottom of `Transactions`.
 | F | `Nominal` | Numeric IDR amount |
 | G | `Category` | One of the 19 canonical categories (dropdown) |
 | H | `Payment` | `Cash`, `Debit`, `Credit`, or `Budget` (Plan rows only) |
-| I | `Paid?` | Checkbox (`TRUE` / `FALSE`), blank on `Budget` rows |
+| I | `Paid?` | Checkbox (`TRUE` / `FALSE`), blank on `Budget` rows. The bot adds the checkbox to each row it writes; keep empty rows below the data blank (no checkboxes) |
 | J | `Info` | Optional notes |
 | K | `Msg_ID` | Telegram message ID (used by `/undo`) |
 

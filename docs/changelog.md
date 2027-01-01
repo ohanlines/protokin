@@ -11,14 +11,17 @@ Internals:
  - Registry cache expires after 60 seconds, so changes to `approved?` take effect without a restart (before, known users were cached until the instance restarted)
  - Registry reads `A2:F` and keeps pending rows without a `spreadsheet_id`. `/connect` writes only columns B-D, never `provider` or `approved?`
  - New `registry/lookup-user` and `registry/ensure-pending-user!`; `sheets/truthy-checkbox?` is public
+ - `sheets/append-rows!` takes `{:checkbox-col "I"}`: after the append, one `batchUpdate` puts a checkbox (`BOOLEAN` data validation) on that column for every appended row holding `TRUE`/`FALSE` (blank cells, e.g. `Budget` rows, are skipped). Used for Transactions `Paid?` (I) and Registry `approved?` (F). Pre-formatted checkbox columns hold `FALSE`, which counts as data and pushes appends below them, so the bot adds checkboxes per row instead. The tab's `sheetId` is cached per spreadsheet; a failed checkbox step is logged and never fails the append. Costs one extra write request per append (Sheets quota: 60 writes/min for the Service Account)
 
 Upgrade (do this BEFORE deploying, or every existing user is blocked):
- - Registry: add headers `provider` (E) and `approved?` (F), turn column F into checkboxes, put `tg` in E and tick F for every user who should keep access, including yourself
+ - Registry: add headers `provider` (E) and `approved?` (F), put `tg` in E and add a ticked checkbox in F for every user who should keep access, including yourself. Do not turn the whole column into checkboxes: leave F blank below the last row (no checkboxes, no data validation), or new `/start` rows land below the last `FALSE`
+ - Transactions (Master Template and existing copies): clear any checkboxes or `FALSE` left in column I below the data, for the same reason
  - Optional: set `ADMIN_CHAT_ID`
 
 Tests:
  - Approval flow: unknown user, first `/start` (row + admin alert), repeat `/start`, pending user blocked from `/connect` and expenses, approval, `/connect` writes B-D only, unticking blocks after cache expiry
  - Failed admin alert still answers the user
+ - `append-rows!` checkboxes: only boolean rows get one (contiguous rows share a range), `sheetId` cached after the first lookup, no `batchUpdate` when no row has a boolean, a failed checkbox step still returns the append
  - Registry rows: pending rows kept, blank `approved?` blocks, other providers skipped; cache TTL; `ensure-pending-user!` never touches existing rows
 
 ---

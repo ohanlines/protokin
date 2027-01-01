@@ -192,7 +192,8 @@
                     (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K"
                                          (rab/plan-rows fresh {:ts     ts
                                                                :month  month
-                                                               :msg-id message-id}))
+                                                               :msg-id message-id})
+                                         {:checkbox-col "I"})
                     (reply (str "📋 <b>Imported " (count fresh)
                                 (if (= 1 (count fresh)) " plan item" " plan items")
                                 " for " month "</b> ("
@@ -233,7 +234,8 @@
                          [[ts (str user-id) (str message-id) text parse-status]])
     (when (seq entries)
       (let [tx-rows (mapv #(expense->transaction-row ts message-id %) entries)]
-        (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K" tx-rows)))
+        (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K" tx-rows
+                             {:checkbox-col "I"})))
     (let [unpaid-cc (if (seq entries)
                       (sheets/unpaid-cc-total sheets spreadsheet-id)
                       0)

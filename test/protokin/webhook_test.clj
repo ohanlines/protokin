@@ -101,7 +101,7 @@
                                          (swap! verified conj sid)
                                          {:ok true :title "My 2026 Budget" :sheets #{"Transactions"}})
                   sheets/get-values (fn [_ _ _ & _] @reg-rows)
-                  sheets/append-rows! (fn [_ _ range-a1 rows]
+                  sheets/append-rows! (fn [_ _ range-a1 rows & _]
                                         (swap! appends conj {:range range-a1 :rows rows})
                                         (when (= "Registry!A:F" range-a1)
                                           (swap! reg-rows into rows))
@@ -176,7 +176,7 @@
                                              (throw (RuntimeException. "telegram down")))
                                            (swap! sent conj {:chat-id chat-id :text text}))
                   sheets/get-values (fn [_ _ _ & _] @reg-rows)
-                  sheets/append-rows! (fn [_ _ _ rows] (swap! reg-rows into rows))]
+                  sheets/append-rows! (fn [_ _ _ rows & _] (swap! reg-rows into rows))]
       (testing "a failed admin alert still answers the user"
         (let [resp (webhook-post connector "super-secret" (tg-message 1 101 "/start"))]
           (is (= 200 (:status resp)))
@@ -187,7 +187,7 @@
   (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-xyz" :approved? true}})
         calls (atom [])
         sent (atom [])]
-    (with-redefs [sheets/append-rows! (fn [_ sid range-a1 rows]
+    (with-redefs [sheets/append-rows! (fn [_ sid range-a1 rows & _]
                                         (swap! calls conj {:op :append :sid sid :range range-a1 :rows rows}))
                   sheets/unpaid-cc-total (fn [_ _] 186000)
                   sheets/delete-by-msg-id! (fn [_ sid _]
@@ -255,7 +255,7 @@
                                                               [false "Gym" 300000 "Sports & Fitness" "Credit"]
                                                               [true "Netflix" 186000 "Entertainment" "Credit"]]
                                         "Transactions!C2:E" @tx-rows))
-                  sheets/append-rows! (fn [_ _ range-a1 rows]
+                  sheets/append-rows! (fn [_ _ range-a1 rows & _]
                                         (swap! appended conj {:range range-a1 :rows rows}))
                   telegram/send-message! (fn [_ _ text & _] (swap! sent conj text))]
       (testing "imports active templates as Plan rows for the given month"

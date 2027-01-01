@@ -94,7 +94,8 @@
     {:created? false :user user}
     (do
       (sheets/append-rows! sheets-client registry-sheet-id "Registry!A:F"
-                           [[(str telegram-user-id) (or username "") "" "" provider false]])
+                           [[(str telegram-user-id) (or username "") "" "" provider false]]
+                           {:checkbox-col "F"})
       {:created? true
        :user     (or (get (refresh-cache! registry) (str telegram-user-id))
                      {:approved? false :username (or username "")})})))
@@ -119,7 +120,8 @@
                                                    :connected-at   now-iso}))
       (do
         (sheets/append-rows! sheets-client registry-sheet-id "Registry!A:F"
-                             [[uid uname spreadsheet-id now-iso provider false]])
+                             [[uid uname spreadsheet-id now-iso provider false]]
+                             {:checkbox-col "F"})
         (refresh-cache! registry)))
     {:telegram-user-id uid
      :spreadsheet-id   spreadsheet-id

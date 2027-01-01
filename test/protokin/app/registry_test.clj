@@ -49,7 +49,7 @@
         appends (atom [])
         reg     (registry/make-registry :fake-sheets "reg")]
     (with-redefs [sheets/get-values (fn [& _] @rows)
-                  sheets/append-rows! (fn [_ _ range-a1 new-rows]
+                  sheets/append-rows! (fn [_ _ range-a1 new-rows & _]
                                         (swap! appends conj [range-a1 new-rows])
                                         (swap! rows into new-rows))]
       (testing "an existing row is never touched, even an approved one"

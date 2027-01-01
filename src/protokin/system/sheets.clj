@@ -90,18 +90,119 @@
                    {:query-params {"valueInputOption" "USER_ENTERED"}
                     :body         {:values rows}}))
 
+(defn- sheet-id-by-title
+  [client spreadsheet-id title]
+  (let [meta (get-metadata client spreadsheet-id)]
+    (some (fn [s]
+            (when (= title (get-in s [:properties :title]))
+              (get-in s [:properties :sheetId])))
+          (:sheets meta))))
+
+;; [spreadsheet-id tab-title] -> numeric sheetId. Tab ids are stable, so this saves a
+;; metadata read on every append; an entry is dropped when a request using it fails.
+(defonce ^:private sheet-id-cache (atom {}))
+
+(defn- cached-sheet-id
+  [client spreadsheet-id title]
+  (let [k [spreadsheet-id title]]
+    (or (get @sheet-id-cache k)
+        (when-let [id (sheet-id-by-title client spreadsheet-id title)]
+          (swap! sheet-id-cache assoc k id)
+          id))))
+
+(defn- a1-tab-title
+  "Tab title of an A1 range: \"'My Tab'!A:B\" -> \"My Tab\"."
+  [range-a1]
+  (let [tab (first (str/split range-a1 #"!" 2))]
+    (if (and (str/starts-with? tab "'") (str/ends-with? tab "'") (> (count tab) 1))
+      (str/replace (subs tab 1 (dec (count tab))) "''" "'")
+      tab)))
+
+(defn- column-index
+  "0-based index of a column letter: \"A\" -> 0, \"I\" -> 8, \"AA\" -> 26."
+  [letters]
+  (dec (reduce (fn [acc ch] (+ (* acc 26) (inc (- (int ch) (int \A)))))
+               0
+               (str/upper-case letters))))
+
+(defn- a1-start-column
+  "0-based index of the first column of an A1 range: \"Transactions!A:K\" -> 0."
+  [range-a1]
+  (column-index (second (re-find #"!?\$?([A-Za-z]+)[^!]*$" range-a1))))
+
+(defn- updated-start-row
+  "0-based index of the first row written by an append, from updates.updatedRange
+   (e.g. \"Transactions!A5:K7\" -> 4)."
+  [updated-range]
+  (some->> updated-range
+           (re-find #"![A-Za-z]+(\d+)")
+           second
+           parse-long
+           dec))
+
+(defn- boolean-row-runs
+  "[start end) row offsets of consecutive rows whose value at col-offset is a boolean."
+  [rows col-offset]
+  (->> rows
+       (map-indexed (fn [i row] [i (boolean? (nth row col-offset nil))]))
+       (partition-by second)
+       (keep (fn [run]
+               (when (second (first run))
+                 [(ffirst run) (inc (first (last run)))])))))
+
+(defn- add-checkboxes!
+  "Put a checkbox (BOOLEAN data validation) on checkbox-col for the appended rows that
+   hold a boolean there. Rows with any other value (e.g. blank Budget rows) are left alone."
+  [client spreadsheet-id range-a1 rows checkbox-col updated-range]
+  (let [title      (a1-tab-title range-a1)
+        col        (column-index checkbox-col)
+        col-offset (- col (a1-start-column range-a1))
+        start-row  (updated-start-row updated-range)
+        runs       (boolean-row-runs rows col-offset)]
+    (when (and start-row (seq runs))
+      (try
+        (let [sheet-id (cached-sheet-id client spreadsheet-id title)]
+          (when-not sheet-id
+            (throw (ex-info "Tab not found" {:title title})))
+          (sheets-request! client :post (str "/" spreadsheet-id ":batchUpdate")
+                           {:body {:requests
+                                   (mapv (fn [[from to]]
+                                           {:setDataValidation
+                                            {:range {:sheetId          sheet-id
+                                                     :startRowIndex    (+ start-row from)
+                                                     :endRowIndex      (+ start-row to)
+                                                     :startColumnIndex col
+                                                     :endColumnIndex   (inc col)}
+                                             :rule  {:condition {:type "BOOLEAN"}
+                                                     :strict    true}}})
+                                         runs)}}))
+        (catch Exception e
+          ;; The rows are already written; a missing checkbox must not fail the caller.
+          (swap! sheet-id-cache dissoc [spreadsheet-id title])
+          (log/warn e "Could not add checkboxes after append"
+                    {:spreadsheet-id spreadsheet-id :range updated-range :col checkbox-col}))))))
+
 (defn append-rows!
   "Append rows after the last row with data in range-a1, in a single batch call (USER_ENTERED).
    Uses OVERWRITE: rows are written into the existing empty rows below the data (keeping
    their formatting and data validation) instead of inserting new rows. The sheet only
    grows when it runs out of rows. Any value in the empty rows (e.g. a FALSE checkbox)
-   counts as data, so appends land after it."
-  [client spreadsheet-id range-a1 rows]
-  (when (seq rows)
-    (sheets-request! client :post (str "/" spreadsheet-id "/values/" (url-encode range-a1) ":append")
-                     {:query-params {"valueInputOption" "USER_ENTERED"
-                                     "insertDataOption" "OVERWRITE"}
-                      :body         {:values rows}})))
+   counts as data, so appends land after it: keep checkbox columns blank in the template.
+
+   opts :checkbox-col (column letter, e.g. \"I\"): after the append, turn that column into
+   a checkbox on every appended row whose value there is a boolean (one extra batchUpdate)."
+  ([client spreadsheet-id range-a1 rows]
+   (append-rows! client spreadsheet-id range-a1 rows nil))
+  ([client spreadsheet-id range-a1 rows {:keys [checkbox-col]}]
+   (when (seq rows)
+     (let [resp (sheets-request! client :post (str "/" spreadsheet-id "/values/" (url-encode range-a1) ":append")
+                                 {:query-params {"valueInputOption" "USER_ENTERED"
+                                                 "insertDataOption" "OVERWRITE"}
+                                  :body         {:values rows}})]
+       (when checkbox-col
+         (add-checkboxes! client spreadsheet-id range-a1 rows checkbox-col
+                          (get-in resp [:updates :updatedRange])))
+       resp))))
 
 (defn verify-sheet!
   "Verify the Service Account can read the spreadsheet, the Transactions tab exists,
@@ -134,14 +235,6 @@
       (log/error e "Unexpected verify-sheet! error" {:spreadsheet-id spreadsheet-id})
       {:ok     false
        :reason "Could not connect to Google Sheets right now. Please try again."})))
-
-(defn- sheet-id-by-title
-  [client spreadsheet-id title]
-  (let [meta (get-metadata client spreadsheet-id)]
-    (some (fn [s]
-            (when (= title (get-in s [:properties :title]))
-              (get-in s [:properties :sheetId])))
-          (:sheets meta))))
 
 (defn- delete-row-indices!
   "Delete 0-based row indices from a specific tab using descending order batchUpdate."
