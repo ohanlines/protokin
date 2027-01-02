@@ -12,6 +12,7 @@
    {:name "SA_JSON"            :required? true}
    {:name "TEMPLATE_SHEET_URL" :required? false}
    {:name "SA_CLIENT_EMAIL"    :required? false}
+   {:name "ADMIN_CHAT_ID"      :required? false}
    {:name "DEFAULT_TIMEZONE"   :required? false}
    {:name "PORT"               :required? false}
    {:name "STARTUP_CHECKS"     :required? false}])
@@ -65,6 +66,7 @@
       :sa-json            sa-raw
       :sa-client-email    (or (env "SA_CLIENT_EMAIL") (:client_email sa-map))
       :template-sheet-url (env "TEMPLATE_SHEET_URL")
+      :admin-chat-id      (env "ADMIN_CHAT_ID")
       :timezone           (or (env "DEFAULT_TIMEZONE") "Asia/Jakarta")
       :startup-checks?    (not= "false" (some-> (env "STARTUP_CHECKS") str/lower-case))
       :port               (if port-raw

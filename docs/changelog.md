@@ -1,5 +1,32 @@
+# Unreleased
+
+Features:
+ - Owner approval: a new `approved?` checkbox column in the Registry. Users can only `/connect` a sheet and log expenses once the owner ticks their row; unticking blocks them again
+ - `/start` from someone new adds a pending Registry row (ID, username, `provider` = `tg`, `approved?` = `FALSE`) and replies "Access requested" with their ID. Setup instructions (template link, Service Account email) are only shown after approval
+ - Unapproved users get "Still waiting for approval"; users with no row are told to send `/start` first. Neither ever triggers a Google Sheets call on their behalf
+ - Optional `ADMIN_CHAT_ID`: the bot messages the owner when someone new sends `/start`. A failed alert never breaks the user's reply
+
+Internals:
+ - Registry cache expires after 60 seconds, so changes to `approved?` take effect without a restart (before, known users were cached until the instance restarted)
+ - Registry reads `A2:F` and keeps pending rows without a `spreadsheet_id`. `/connect` writes only columns B-D, never `provider` or `approved?`
+ - New `registry/lookup-user` and `registry/ensure-pending-user!`; `sheets/truthy-checkbox?` is public
+ - `sheets/append-rows!` takes `{:checkbox-col "I"}`: after the append, one `batchUpdate` puts a checkbox (`BOOLEAN` data validation) on that column for every appended row holding `TRUE`/`FALSE` (blank cells, e.g. `Budget` rows, are skipped). Used for Transactions `Paid?` (I) and Registry `approved?` (F). Pre-formatted checkbox columns hold `FALSE`, which counts as data and pushes appends below them, so the bot adds checkboxes per row instead. The tab's `sheetId` is cached per spreadsheet; a failed checkbox step is logged and never fails the append. Costs one extra write request per append (Sheets quota: 60 writes/min for the Service Account)
+
+Upgrade (do this BEFORE deploying, or every existing user is blocked):
+ - Registry: add headers `provider` (E) and `approved?` (F), put `tg` in E and add a ticked checkbox in F for every user who should keep access, including yourself. Do not turn the whole column into checkboxes: leave F blank below the last row (no checkboxes, no data validation), or new `/start` rows land below the last `FALSE`
+ - Transactions (Master Template and existing copies): clear any checkboxes or `FALSE` left in column I below the data, for the same reason
+ - Optional: set `ADMIN_CHAT_ID`
+
+Tests:
+ - Approval flow: unknown user, first `/start` (row + admin alert), repeat `/start`, pending user blocked from `/connect` and expenses, approval, `/connect` writes B-D only, unticking blocks after cache expiry
+ - Failed admin alert still answers the user
+ - `append-rows!` checkboxes: only boolean rows get one (contiguous rows share a range), `sheetId` cached after the first lookup, no `batchUpdate` when no row has a boolean, a failed checkbox step still returns the append
+ - Registry rows: pending rows kept, blank `approved?` blocks, other providers skipped; cache TTL; `ensure-pending-user!` never touches existing rows
+
+---
+
 # Version 1.3.0
-Pushed: 2026-12-24
+Released: 2026-12-24
 
 Features:
  - `Budget` payment type for `RAB_Templates` / `Plan` rows: a spending allowance (e.g. `Uang Jajan`) rather than a bill. `/importrab` leaves its `Paid?` blank, so it no longer reads as an unpaid bill
@@ -23,7 +50,7 @@ Tests:
 ---
 
 # Version 1.2.0
-Pushed: 2026-12-23
+Released: 2026-12-23
 
 Features:
  - `/importrab [YYYY-MM]`: copies every active `RAB_Templates` row into `Transactions` as a `Plan` row dated the 1st of the month (defaults to next month, `Asia/Jakarta`). Items already planned for that month are skipped, and `/undo` removes the imported batch
@@ -44,7 +71,7 @@ Tests:
 ---
 
 # Version 1.1.1
-Pushed: 2026-12-23
+Released: 2026-12-23
 
 Fixes:
  - Sheet appends (`Transactions`, `Raw_Log`) use `insertDataOption=OVERWRITE` instead of `INSERT_ROWS`: rows fill the existing empty rows below the data, keeping their formatting and data validation, instead of inserting new rows that grow the sheet and copy the header's formatting. Any value pre-filled in empty rows (e.g. a `FALSE` checkbox) still counts as data, so keep the template's empty rows blank
@@ -57,7 +84,7 @@ Tests:
 ---
 
 # Version 1.1.0
-Pushed: 2026-12-19
+Released: 2026-12-19
 
 Component lifecycle, startup checks and a REPL workflow. No change to bot commands or sheet layout.
 
@@ -82,7 +109,7 @@ Internals:
 ---
 
 # Version 1.0.0
-Pushed: 2026-12-15
+Released: 2026-12-15
 
 Full rewrite: serverless, stateless, multi-user bot on Google Cloud Run with Bring-Your-Own-Google-Sheet storage.
 
@@ -115,7 +142,7 @@ Docs:
 ---
 
 # Version 0.0.1
-Pushed: 2026-03-14
+Released: 2026-03-14
 
 Rename commands:
  - /set-passphrase to /setpass
@@ -130,7 +157,7 @@ Add categories: groceries, travel, utilities, beauty, sport, tools, work
 ---
 
 # Version 0.0.0
-Pushed: 2026-03-05
+Released: 2026-03-05
 
 - Initial bot commands:
  - `/start`

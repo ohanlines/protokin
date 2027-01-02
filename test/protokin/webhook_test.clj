@@ -17,10 +17,11 @@
              :sa-client-email "bot@test-project.iam.gserviceaccount.com"
              :template-sheet-url "https://docs.google.com/spreadsheets/d/template123/edit"
              :timezone "Asia/Jakarta"
+             :admin-chat-id "999"
              :port 8080}
         reg {:sheets-client :fake-sheets
              :registry-sheet-id (:registry-sheet-id cfg)
-             :cache (atom initial-cache)}
+             :cache (atom (registry/cache-state initial-cache))}
         deps {:config cfg
               :sheets :fake-sheets
               :registry reg
@@ -54,7 +55,7 @@
       (is (= 401 (:status (webhook-post connector "wrong" payload)))))))
 
 (deftest webhook-error-boundary-test
-  (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-abc"}})]
+  (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-abc" :approved? true}})]
     (with-redefs [sheets/append-rows! (fn [& _] (throw (RuntimeException. "boom")))]
       (let [resp (webhook-post connector "super-secret"
                                {:update_id 99
@@ -66,48 +67,127 @@
         (is (= {:ok true :handled false}
                (json/read-json (:body resp) :key-fn keyword)))))))
 
-(deftest webhook-start-and-connect-test
+(defn- tg-message
+  [update-id message-id text]
+  {:update_id update-id
+   :message {:message_id message-id
+             :from {:id 42 :username "alice" :first_name "Alice"}
+             :chat {:id 42 :type "private"}
+             :text text}})
+
+(defn- expire-cache!
+  "Simulate the cache TTL passing, so the next lookup re-reads the Registry Sheet."
+  [registry]
+  (swap! (:cache registry) assoc :loaded-at 0))
+
+(deftest webhook-approval-gate-test
   (let [{:keys [connector registry]} (make-test-connector {})
-        sent (atom [])
-        reg-rows (atom [])]
+        sent      (atom [])
+        reg-rows  (atom [])
+        appends   (atom [])
+        updates   (atom [])
+        verified  (atom [])
+        post!     (fn [update-id text]
+                    (reset! sent [])
+                    (webhook-post connector "super-secret" (tg-message update-id (+ 100 update-id) text)))
+        to-user   (fn [] (filterv #(= 42 (:chat-id %)) @sent))
+        to-admin  (fn [] (filterv #(= "999" (:chat-id %)) @sent))
+        set-tick! (fn [v]
+                    (swap! reg-rows (fn [rows] (mapv #(assoc % 5 v) rows)))
+                    (expire-cache! registry))]
     (with-redefs [telegram/send-message! (fn [_ chat-id text & _]
                                            (swap! sent conj {:chat-id chat-id :text text}))
                   sheets/verify-sheet! (fn [_ sid]
+                                         (swap! verified conj sid)
                                          {:ok true :title "My 2026 Budget" :sheets #{"Transactions"}})
-                  sheets/get-values (fn [_ _ _] @reg-rows)
-                  sheets/append-rows! (fn [_ _ _ rows]
-                                        (swap! reg-rows into rows)
-                                        {:updates {:updatedRows (count rows)}})]
-      (testing "/start sends template URL and SA email"
-        (let [resp (webhook-post connector "super-secret"
-                                 {:update_id 2
-                                  :message {:message_id 20
-                                            :from {:id 42 :username "alice"}
-                                            :chat {:id 42 :type "private"}
-                                            :text "/start"}})]
-          (is (= 200 (:status resp)))
-          (is (= 1 (count @sent)))
-          (is (str/includes? (:text (first @sent)) "template123"))
-          (is (str/includes? (:text (first @sent)) "bot@test-project.iam.gserviceaccount.com"))))
+                  sheets/get-values (fn [_ _ _ & _] @reg-rows)
+                  sheets/append-rows! (fn [_ _ range-a1 rows & _]
+                                        (swap! appends conj {:range range-a1 :rows rows})
+                                        (when (= "Registry!A:F" range-a1)
+                                          (swap! reg-rows into rows))
+                                        {:updates {:updatedRows (count rows)}})
+                  sheets/update-values! (fn [_ _ range-a1 rows]
+                                          (swap! updates conj {:range range-a1 :rows rows}))]
+      (testing "unknown user sending an expense is told to /start, nothing is written"
+        (is (= 200 (:status (post! 1 "kopi 25k"))))
+        (is (empty? @appends))
+        (is (str/includes? (:text (first (to-user))) "Send /start first")))
 
-      (testing "/connect verifies sheet and updates registry cache"
-        (reset! sent [])
-        (let [resp (webhook-post connector "super-secret"
-                                 {:update_id 3
-                                  :message {:message_id 21
-                                            :from {:id 42 :username "alice"}
-                                            :chat {:id 42 :type "private"}
-                                            :text "/connect https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit"}})]
+      (testing "/start from an unknown user adds a pending row and alerts the admin"
+        (is (= 200 (:status (post! 2 "/start"))))
+        (is (= [{:range "Registry!A:F" :rows [["42" "alice" "" "" "tg" false]]}] @appends))
+        (let [reply (:text (first (to-user)))]
+          (is (str/includes? reply "Access requested"))
+          (is (str/includes? reply "<code>42</code>"))
+          (is (not (str/includes? reply "template123")) "no setup instructions before approval")
+          (is (not (str/includes? reply "bot@test-project")) "SA email stays hidden"))
+        (let [alert (:text (first (to-admin)))]
+          (is (str/includes? alert "New user waiting for approval"))
+          (is (str/includes? alert "Alice (@alice)"))
+          (is (str/includes? alert "<code>42</code>"))))
+
+      (testing "/start again adds no row and sends no second alert"
+        (reset! appends [])
+        (post! 3 "/start")
+        (is (empty? @appends))
+        (is (empty? (to-admin)))
+        (is (str/includes? (:text (first (to-user))) "Still waiting for approval")))
+
+      (testing "a pending user cannot /connect or log expenses"
+        (reset! appends [])
+        (post! 4 "/connect https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit")
+        (is (empty? @verified) "the bot never calls Google Sheets for a pending user")
+        (is (str/includes? (:text (first (to-user))) "Still waiting for approval"))
+        (post! 5 "kopi 25k")
+        (is (empty? @appends))
+        (is (str/includes? (:text (first (to-user))) "Still waiting for approval")))
+
+      (testing "after the owner ticks approved?, /start shows setup instructions"
+        (set-tick! "TRUE")
+        (post! 6 "/start")
+        (let [reply (:text (first (to-user)))]
+          (is (str/includes? reply "template123"))
+          (is (str/includes? reply "bot@test-project.iam.gserviceaccount.com"))))
+
+      (testing "/connect writes only columns B-D, never provider or approved?"
+        (post! 7 "/connect https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit")
+        (is (= ["1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"] @verified))
+        (is (= "Registry!B2:D2" (:range (first @updates))))
+        (is (= ["alice" "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"]
+               (subvec (first (:rows (first @updates))) 0 2)))
+        (is (= "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+               (registry/lookup-spreadsheet-id registry 42)))
+        (is (str/includes? (:text (first (to-user))) "My 2026 Budget")))
+
+      (testing "unticking approved? blocks the user once the cache expires"
+        (swap! reg-rows (fn [rows] (mapv #(assoc % 2 "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789") rows)))
+        (set-tick! "FALSE")
+        (reset! appends [])
+        (post! 8 "kopi 25k")
+        (is (empty? @appends))
+        (is (str/includes? (:text (first (to-user))) "Still waiting for approval"))))))
+
+(deftest webhook-admin-alert-failure-test
+  (let [{:keys [connector]} (make-test-connector {})
+        sent     (atom [])
+        reg-rows (atom [])]
+    (with-redefs [telegram/send-message! (fn [_ chat-id text & _]
+                                           (when (= "999" chat-id)
+                                             (throw (RuntimeException. "telegram down")))
+                                           (swap! sent conj {:chat-id chat-id :text text}))
+                  sheets/get-values (fn [_ _ _ & _] @reg-rows)
+                  sheets/append-rows! (fn [_ _ _ rows & _] (swap! reg-rows into rows))]
+      (testing "a failed admin alert still answers the user"
+        (let [resp (webhook-post connector "super-secret" (tg-message 1 101 "/start"))]
           (is (= 200 (:status resp)))
-          (is (= "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
-                 (registry/lookup-spreadsheet-id registry 42)))
-          (is (str/includes? (:text (first @sent)) "My 2026 Budget")))))))
+          (is (= {:ok true} (json/read-json (:body resp) :key-fn keyword)))
+          (is (str/includes? (:text (first @sent)) "Access requested")))))))
 
 (deftest webhook-expense-undo-summary-test
-  (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-xyz"}})
+  (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-xyz" :approved? true}})
         calls (atom [])
         sent (atom [])]
-    (with-redefs [sheets/append-rows! (fn [_ sid range-a1 rows]
+    (with-redefs [sheets/append-rows! (fn [_ sid range-a1 rows & _]
                                         (swap! calls conj {:op :append :sid sid :range range-a1 :rows rows}))
                   sheets/unpaid-cc-total (fn [_ _] 186000)
                   sheets/delete-by-msg-id! (fn [_ sid _]
@@ -155,7 +235,7 @@
           (is (str/includes? (:text (first @sent)) "186.000")))))))
 
 (deftest webhook-importrab-test
-  (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-xyz"}})
+  (let [{:keys [connector]} (make-test-connector {"42" {:spreadsheet-id "sheet-xyz" :approved? true}})
         appended (atom [])
         sent (atom [])
         tx-rows (atom [])
@@ -175,7 +255,7 @@
                                                               [false "Gym" 300000 "Sports & Fitness" "Credit"]
                                                               [true "Netflix" 186000 "Entertainment" "Credit"]]
                                         "Transactions!C2:E" @tx-rows))
-                  sheets/append-rows! (fn [_ _ range-a1 rows]
+                  sheets/append-rows! (fn [_ _ range-a1 rows & _]
                                         (swap! appended conj {:range range-a1 :rows rows}))
                   telegram/send-message! (fn [_ _ text & _] (swap! sent conj text))]
       (testing "imports active templates as Plan rows for the given month"

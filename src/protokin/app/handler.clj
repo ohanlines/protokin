@@ -41,6 +41,41 @@
     (.format (.plusMonths (YearMonth/now (ZoneId/of (or timezone "Asia/Jakarta"))) 1)
              (DateTimeFormatter/ofPattern "yyyy-MM"))))
 
+(defn- pending-text
+  [user-id first-request?]
+  (str (if first-request?
+         "⏳ <b>Access requested</b>\n\nThe bot owner needs to approve your account before you can use Protokin.\n"
+         "⏳ <b>Still waiting for approval</b>\n\nThe bot owner hasn't approved your account yet.\n")
+       "Your ID: <code>" (telegram/html-escape user-id) "</code>\n\n"
+       "Send /start again once you're approved."))
+
+(defn- notify-admin!
+  "Tell the bot owner (ADMIN_CHAT_ID) that someone new is waiting for approval.
+   Never throws: a failed alert must not break the user's reply."
+  [{:keys [telegram config]} {:keys [user-id username first-name]}]
+  (when-let [admin-chat-id (:admin-chat-id config)]
+    (try
+      (telegram/send-message!
+       telegram admin-chat-id
+       (str "🆕 <b>New user waiting for approval</b>\n\n"
+            "Name: " (telegram/html-escape (or first-name "-"))
+            (when (seq username) (str " (@" (telegram/html-escape username) ")")) "\n"
+            "ID: <code>" (telegram/html-escape user-id) "</code>\n\n"
+            "Tick <b>approved?</b> on their row in the Registry sheet to let them in."))
+      (catch Exception e
+        (log/warn e "Admin alert failed" {:user-id user-id})))))
+
+(defn- handle-access-request!
+  "/start from a user who is not approved: add a pending Registry row on first contact
+   (and alert the owner), then tell them they are waiting for approval."
+  [{:keys [registry telegram] :as deps} {:keys [chat-id user-id username] :as upd}]
+  (let [{:keys [created?]} (registry/ensure-pending-user! registry {:telegram-user-id user-id
+                                                                    :username         username})]
+    (telegram/send-message! telegram chat-id (pending-text user-id created?))
+    (when created?
+      (log/info "New user waiting for approval" {:user-id user-id})
+      (notify-admin! deps upd))))
+
 (defn- handle-start!
   [{:keys [telegram config]} {:keys [chat-id]}]
   (let [template-url (or (:template-sheet-url config)
@@ -157,7 +192,8 @@
                     (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K"
                                          (rab/plan-rows fresh {:ts     ts
                                                                :month  month
-                                                               :msg-id message-id}))
+                                                               :msg-id message-id})
+                                         {:checkbox-col "I"})
                     (reply (str "📋 <b>Imported " (count fresh)
                                 (if (= 1 (count fresh)) " plan item" " plan items")
                                 " for " month "</b> ("
@@ -198,44 +234,66 @@
                          [[ts (str user-id) (str message-id) text parse-status]])
     (when (seq entries)
       (let [tx-rows (mapv #(expense->transaction-row ts message-id %) entries)]
-        (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K" tx-rows)))
+        (sheets/append-rows! sheets spreadsheet-id "Transactions!A:K" tx-rows
+                             {:checkbox-col "I"})))
     (let [unpaid-cc (if (seq entries)
                       (sheets/unpaid-cc-total sheets spreadsheet-id)
                       0)
           reply     (telegram/format-receipt entries errors unpaid-cc)]
       (telegram/send-message! telegram chat-id reply))))
 
+(def ^:private no-sheet-text
+  "You haven't connected a Google Sheet yet. Run /start first, then <code>/connect &lt;url&gt;</code>.")
+
+(defn- route-approved!
+  "Route a command or expense message from an approved user."
+  [{:keys [telegram] :as deps} {:keys [chat-id spreadsheet-id] :as upd} parsed]
+  (if-let [{:keys [command args raw-args]} parsed]
+    (case command
+      :start      (handle-start! deps upd)
+      :help       (handle-start! deps upd)
+      :categories (handle-categories! deps upd)
+      :connect    (handle-connect! deps upd raw-args)
+      (:undo :summary :importrab)
+      (if-not spreadsheet-id
+        (telegram/send-message! telegram chat-id no-sheet-text)
+        (case command
+          :undo      (handle-undo! deps upd)
+          :summary   (handle-summary! deps upd args)
+          :importrab (handle-importrab! deps upd args)))
+      (telegram/send-message!
+       telegram chat-id
+       "Unknown command. Use /start for help or send expense lines like <code>kopi 25k</code>."))
+    (if-not spreadsheet-id
+      (telegram/send-message! telegram chat-id no-sheet-text)
+      (handle-expenses! deps upd))))
+
 (defn dispatch-update
-  "Pedestal interceptor that routes commands or expense messages."
+  "Pedestal interceptor that gates on Registry approval, then routes commands or expense messages."
   [deps]
   (interceptor
    {:name  ::dispatch-update
     :enter (fn [context]
-             (let [{:keys [chat-id chat-type user-id text spreadsheet-id] :as upd}
-                   (:protokin/update context)]
-               (when (and chat-id (= "private" chat-type) (seq text))
-                 (if-let [{:keys [command args raw-args]} (parser/parse-command text)]
-                   (case command
-                     :start      (handle-start! deps upd)
-                     :help       (handle-start! deps upd)
-                     :categories (handle-categories! deps upd)
-                     :connect    (handle-connect! deps upd raw-args)
-                     (:undo :summary :importrab)
-                     (if-not spreadsheet-id
-                       (telegram/send-message!
-                        (:telegram deps) chat-id
-                        "You haven't connected a Google Sheet yet. Run /start first, then <code>/connect &lt;url&gt;</code>.")
-                       (case command
-                         :undo      (handle-undo! deps upd)
-                         :summary   (handle-summary! deps upd args)
-                         :importrab (handle-importrab! deps upd args)))
-                     (telegram/send-message!
-                      (:telegram deps) chat-id
-                      "Unknown command. Use /start for help or send expense lines like <code>kopi 25k</code>."))
-                   (if-not spreadsheet-id
-                     (telegram/send-message!
-                      (:telegram deps) chat-id
-                      "You haven't connected a Google Sheet yet. Run /start first, then <code>/connect &lt;url&gt;</code>.")
-                     (handle-expenses! deps upd))))
-               (log/debug "Processed webhook update" {:user-id user-id :has-sheet? (boolean spreadsheet-id)})
+             (let [{:keys [chat-id chat-type user-id text spreadsheet-id registered? approved?] :as upd}
+                   (:protokin/update context)
+                   parsed (parser/parse-command text)
+                   start? (contains? #{:start :help} (:command parsed))]
+               (when (and chat-id user-id (= "private" chat-type) (seq text))
+                 ;; Approval gate: only the owner-ticked approved? column lets a user in.
+                 (cond
+                   (and start? (not approved?))
+                   (handle-access-request! deps upd)
+
+                   (not registered?)
+                   (telegram/send-message! (:telegram deps) chat-id
+                                           "Send /start first to request access to Protokin.")
+
+                   (not approved?)
+                   (telegram/send-message! (:telegram deps) chat-id (pending-text user-id false))
+
+                   :else
+                   (route-approved! deps upd parsed)))
+               (log/debug "Processed webhook update" {:user-id    user-id
+                                                      :approved?  approved?
+                                                      :has-sheet? (boolean spreadsheet-id)})
                (assoc context :response (json-response 200 {:ok true}))))}))
