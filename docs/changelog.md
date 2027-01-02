@@ -1,4 +1,5 @@
-# Unreleased
+# Version 1.4.0
+Released: 2027-01-02
 
 Features:
  - Owner approval: a new `approved?` checkbox column in the Registry. Users can only `/connect` a sheet and log expenses once the owner ticks their row; unticking blocks them again
