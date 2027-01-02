@@ -44,7 +44,13 @@
     (is (= "Asia/Jakarta" (:timezone cfg)))
     (is (= "bot@p.iam.gserviceaccount.com" (:sa-client-email cfg)))
     (is (true? (:startup-checks? cfg)))
+    (is (= "dev" (:app-version cfg)) "no APP_VERSION means a local build")
+    (is (nil? (:app-commit cfg)))
     (is (= cfg (config/validate-config! cfg))))
+  (testing "APP_VERSION / APP_COMMIT come from the deploy script"
+    (let [cfg (config/load-config {"APP_VERSION" "v1.4.0" "APP_COMMIT" "abc1234"})]
+      (is (= "v1.4.0" (:app-version cfg)))
+      (is (= "abc1234" (:app-commit cfg)))))
   (testing "STARTUP_CHECKS=false disables checks"
     (is (false? (:startup-checks? (config/load-config {"STARTUP_CHECKS" "FALSE"})))))
   (testing "validate-config! names missing vars"

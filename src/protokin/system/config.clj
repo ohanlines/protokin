@@ -15,7 +15,9 @@
    {:name "ADMIN_CHAT_ID"      :required? false}
    {:name "DEFAULT_TIMEZONE"   :required? false}
    {:name "PORT"               :required? false}
-   {:name "STARTUP_CHECKS"     :required? false}])
+   {:name "STARTUP_CHECKS"     :required? false}
+   {:name "APP_VERSION"        :required? false}
+   {:name "APP_COMMIT"         :required? false}])
 
 (defn- lookup
   [env-map k]
@@ -69,6 +71,9 @@
       :admin-chat-id      (env "ADMIN_CHAT_ID")
       :timezone           (or (env "DEFAULT_TIMEZONE") "Asia/Jakarta")
       :startup-checks?    (not= "false" (some-> (env "STARTUP_CHECKS") str/lower-case))
+      ;; Set by scripts/deploy.sh from the release tag; "dev" when run locally.
+      :app-version        (or (env "APP_VERSION") "dev")
+      :app-commit         (env "APP_COMMIT")
       :port               (if port-raw
                             (try
                               (Integer/parseInt port-raw)

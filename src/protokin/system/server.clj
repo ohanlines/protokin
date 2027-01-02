@@ -8,8 +8,11 @@
    [protokin.app.interceptors :as ix]))
 
 (defn health-handler
-  [_request]
-  (ix/json-response 200 {:status "ok"}))
+  "GET /health: liveness plus the running release (APP_VERSION / APP_COMMIT)."
+  [{:keys [app-version app-commit]}]
+  (fn [_request]
+    (ix/json-response 200 (cond-> {:status "ok" :version (or app-version "dev")}
+                            app-commit (assoc :commit app-commit)))))
 
 (defn build-routes
   [{:keys [config registry] :as deps}]
@@ -18,7 +21,7 @@
                        ix/json-body-params
                        (ix/resolve-tenant registry)
                        (handler/dispatch-update deps)]]
-    #{["/health" :get health-handler :route-name :health]
+    #{["/health" :get (health-handler config) :route-name :health]
       ["/webhook" :post webhook-chain :route-name :webhook]}))
 
 (defn make-connector

@@ -40,7 +40,13 @@
   (let [{:keys [connector]} (make-test-connector {})
         resp (test/response-for connector :get "/health")]
     (is (= 200 (:status resp)))
-    (is (= {:status "ok"} (json/read-json (:body resp) :key-fn keyword)))))
+    (is (= {:status "ok" :version "dev"} (json/read-json (:body resp) :key-fn keyword)))))
+
+(deftest health-endpoint-version-test
+  (let [connector (server/make-connector {:config {:port 8080 :app-version "v1.4.0" :app-commit "abc1234"}})
+        resp      (test/response-for connector :get "/health")]
+    (is (= {:status "ok" :version "v1.4.0" :commit "abc1234"}
+           (json/read-json (:body resp) :key-fn keyword)))))
 
 (deftest webhook-secret-verification-test
   (let [{:keys [connector]} (make-test-connector {})
